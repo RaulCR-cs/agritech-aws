@@ -1,0 +1,58 @@
+# Phase 2 as code (AWS SAM). Creates: 1 DynamoDB table, 1 Lambda, 1 HTTP API (POST /readings).
+# All three are in the AWS Free Tier at this project's size. Set the $0 budget alert BEFORE deploying.
+#   sam deploy --guided          # create
+#   sam delete                   # tear everything down when finished
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Agritech sensor readings -> API Gateway -> Lambda -> DynamoDB
+
+Resources:
+  ReadingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: farm-readings
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: sensor_id
+          AttributeType: S
+        - AttributeName: ts
+          AttributeType: N
+      KeySchema:
+        - AttributeName: sensor_id
+          KeyType: HASH
+        - AttributeName: ts
+          KeyType: RANGE
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: lambda_function.lambda_handler
+      CodeUri: lambda/              # only the Lambda file, not the dashboard deps
+      MemorySize: 128
+      Timeout: 5
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ReadingsTable
+      Policies:
+        - DynamoDBWritePolicy:          # write to this one table only
+            TableName: !Ref ReadingsTable
+      Events:
+        PostReading:
+          Type: HttpApi
+          Properties:
+            Path: /readings
+            Method: POST
+            ApiId: !Ref ReadingsApi
+
+  ReadingsApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:            # caps requests so a leaked URL can't run up usage
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+Outputs:
+  ReadingsUrl:
+    Description: Pass this to sensor_sim.py --endpoint
+    Value: !Sub "https://${ReadingsApi}.execute-api.${AWS::Region}.amazonaws.com/readings"
