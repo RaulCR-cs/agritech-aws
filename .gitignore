@@ -4,3 +4,7 @@ __pycache__/
 out/*
 !out/*.png
 *.db
+
+# internal working notes, kept local
+BRIEF.md
+NIGHT-LOG.md
