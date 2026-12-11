@@ -1,5 +1,9 @@
 # Agritech on AWS (Free Tier)
 
+![Banner](assets/banner.png)
+
+Side note: I made the banner above in Blender, from this project's own numbers. No AI images.
+
 A small working slice of the Millennium Agritech design. Fake farm sensors send readings to an API, a Lambda checks each one and stores it, and a dashboard plots them.
 
 ![Dashboard](out/dashboard.png)
