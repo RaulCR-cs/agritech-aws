@@ -7,7 +7,7 @@ Phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
 The run back-fills history, so it sends as fast as it can unless --rate is set. The deployed API
 allows 5 requests a second, so a refused request (429) is retried with a growing, random wait.
 """
-import argparse, json, math, random, sqlite3, time, urllib.error, urllib.request
+import argparse, hashlib, json, math, random, sqlite3, time, urllib.error, urllib.request
 
 STATE = {}
 SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
@@ -37,6 +37,21 @@ def post(endpoint, r):
         return 0
 
 
+def backoff(attempt, base=0.2, cap=5.0, rng=random):
+    """Wait before retry number attempt + 1: exponential backoff with full jitter."""
+    return rng.uniform(0, min(cap, base * 2 ** attempt))
+
+
+def report_offset(sensor_id, period=300):
+    """Second within each reporting period when this sensor sends, picked from a hash of its id.
+
+    A fleet whose clocks all say :00 would hit the API at the same moment. Hashing the id spreads
+    the sensors across the period with no coordination, and each sensor keeps the same slot every time.
+    """
+    h = int(hashlib.sha256(sensor_id.encode()).hexdigest(), 16)
+    return (h % (period * 1000)) / 1000
+
+
 def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.sleep, log=None):
     """Send one reading, retrying 429s, 5xx and network errors with exponential backoff and full jitter.
 
@@ -49,7 +64,7 @@ def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.slee
             log.append((time.perf_counter(), status))
         if status == 200 or not (status == 429 or status >= 500 or status == 0) or attempt == retries:
             return status, attempt + 1
-        sleep(random.uniform(0, min(cap, base * 2 ** attempt)))
+        sleep(backoff(attempt, base, cap))
 
 
 def run(endpoint, readings, retries=5, rate=None, log=None):

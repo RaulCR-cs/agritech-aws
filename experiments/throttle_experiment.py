@@ -4,8 +4,7 @@ Last night's dry run pushed 300 readings through in 7.7 s, about 39 a second. Th
 would refuse most of that. This runs the same 300 readings against local_api.py with the cap on,
 four ways, and saves what got through to results/throttle.json.
 
-  python throttle_experiment.py
-  python chart_throttle.py
+  python -m experiments.throttle_experiment
 """
 import json, pathlib, threading, time
 
@@ -49,7 +48,7 @@ def main():
         out["modes"][key] = {"label": label, "retries": retries, "rate": pace, **st}
         print(f"{label:30} delivered {st['delivered']:3}/{st['sent']}  lost {st['lost']:3}  "
               f"429s {st['refused']:4}  requests {st['attempts']:4}  {st['seconds']:6.1f} s")
-    path = pathlib.Path(__file__).with_name("results"); path.mkdir(exist_ok=True)
+    path = pathlib.Path(__file__).resolve().parent.parent / "results"; path.mkdir(exist_ok=True)
     (path / "throttle.json").write_text(json.dumps(out, indent=1))
     print("saved results/throttle.json")
 

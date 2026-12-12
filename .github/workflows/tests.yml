@@ -12,3 +12,4 @@ jobs:
           python-version: "3.13"
       - run: python tests/test_lambda.py
       - run: python tests/test_throttle.py
+      - run: python tests/test_fleet.py
