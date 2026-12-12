@@ -7,12 +7,14 @@ lambda_handler, and stored in a SQLite "table" (local_cloud.db) instead of Dynam
   python sensor_sim.py --readings 50 --endpoint http://127.0.0.1:8600/readings   # terminal 2
 
 Use 127.0.0.1, not localhost: on Windows, localhost tries IPv6 first and adds ~2 s to every request.
-Optional args: python local_api.py [port] [db_path]
+Add --throttle to apply the same request cap as template.yaml (extra requests get a 429).
+Optional args: python local_api.py [port] [db_path] [--throttle]
 """
-import json, os, sqlite3, sys
+import argparse, json, os, sqlite3, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lambda"))
 import lambda_function as lf
+from throttle import TokenBucket, limits_from_template
 
 
 class SqliteTable:
@@ -29,10 +31,15 @@ class SqliteTable:
 
 
 class Handler(BaseHTTPRequestHandler):
+    bucket = None  # a TokenBucket when --throttle is on
+
     def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         if self.path != "/readings":
             return self.reply(404, json.dumps({"message": "Not Found"}))
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        if self.bucket and not self.bucket.take():
+            # Same status and body an HTTP API sends when its route is over the limit.
+            return self.reply(429, json.dumps({"message": "Too Many Requests"}))
         res = lf.lambda_handler({"body": body, "isBase64Encoded": False, "rawPath": self.path}, None)
         self.reply(res["statusCode"], res["body"])
 
@@ -44,9 +51,19 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def make_server(port=8600, db_path="local_cloud.db", throttle=False):
+    lf._table = SqliteTable(db_path)
+    handler = type("H", (Handler,), {"bucket": TokenBucket(*limits_from_template()) if throttle else None})
+    return HTTPServer(("127.0.0.1", port), handler)
+
+
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8600
-    path = sys.argv[2] if len(sys.argv) > 2 else "local_cloud.db"
-    lf._table = SqliteTable(path)
-    print(f"local API on http://127.0.0.1:{port}/readings  (table: {path})")
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("port", nargs="?", type=int, default=8600)
+    ap.add_argument("db_path", nargs="?", default="local_cloud.db")
+    ap.add_argument("--throttle", action="store_true", help="cap requests like template.yaml does")
+    a = ap.parse_args()
+    srv = make_server(a.port, a.db_path, a.throttle)
+    cap = "%g/s, burst %d" % limits_from_template() if a.throttle else "off"
+    print(f"local API on http://127.0.0.1:{a.port}/readings  (table: {a.db_path}, throttle: {cap})")
+    srv.serve_forever()

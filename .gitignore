@@ -1,8 +1,7 @@
 __pycache__/
 .venv/
 .env
-out/*
-!out/*.png
+out/
 *.db
 
 # internal working notes, kept local

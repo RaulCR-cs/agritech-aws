@@ -1,6 +1,6 @@
-"""Test the Lambda locally with a fake table (no AWS needed).  Run: python test_lambda.py"""
+"""Test the Lambda locally with a fake table (no AWS needed).  Run: python tests/test_lambda.py"""
 import json, os, sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lambda"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambda"))
 import lambda_function as lf
 
 class FakeTable:
