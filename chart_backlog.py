@@ -1,0 +1,93 @@
+"""Draws assets/backlog.png (and a dark version) from results/backlog.json.
+
+  python -m experiments.backlog_experiment
+  python chart_backlog.py
+
+Sensors keep the readings the API refused and send them again next round. Each line is one fleet:
+how many readings each sensor is still holding after every 5 minute round, over two hours.
+Same look and colours as chart_fleet.py.
+"""
+import json
+import pathlib
+
+from chart_fleet import FONT, THEMES, text
+
+# (result key, fleet, colour key, dash, label)
+LINES = [
+    ("hold/synced", 200, "synced", "", "200 sensors at :00"),
+    ("hold/synced", 100, "synced", ' stroke-dasharray="6 4"', "100 sensors at :00"),
+    ("hold/synced", 50, "synced", ' stroke-dasharray="1.5 3.5"', "50 sensors at :00"),
+    ("hold/spread_300", 1500, "spread_300", "", "1,500 spread over 5 min"),
+]
+W, LEFT, RIGHT, TOP, PLOT_H = 640, 52, 450, 96, 250
+
+
+def svg(d, t):
+    rounds, period = d["rounds"], d["period_s"]
+    minutes = [(k + 1) * period / 60 for k in range(rounds)]
+    rows = {(key, r["fleet"]): r for key, rs in d["results"].items() for r in rs}
+    series = {(k, n): [h / n for h in rows[(k, n)]["held_by_round"]] for k, n, *_ in LINES}
+    top = 2 * ((max(max(v) for v in series.values()) // 2) + 1)
+    x = lambda m: LEFT + m / minutes[-1] * (RIGHT - LEFT)
+    y = lambda v: TOP + (top - v) / top * PLOT_H
+    bottom = TOP + PLOT_H
+    out = [text(16, 26, "Kept readings pile up once 100 sensors send at :00", t, 15, "ink", weight=600),
+           text(16, 46, f"Each sensor keeps what the API refused and sends it again next round, oldest first. "
+                        f"API capped at {d['cap_rate']:g} a second.", t),
+           text(16, 63, f"Readings each sensor is still holding after every {period // 60} minute round, "
+                        f"average of {d['seeds']} simulated runs.", t),
+           f'<rect x="{LEFT}" y="{TOP}" width="{RIGHT - LEFT}" height="{PLOT_H}" fill="{t["panel"]}" rx="3"/>']
+    for v in range(0, int(top) + 1, 2):
+        if v:
+            out.append(f'<line x1="{LEFT}" x2="{RIGHT}" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke="{t["grid"]}"/>')
+        out.append(text(LEFT - 8, y(v) + 4, str(v), t, 11, anchor="end"))
+    for m in range(0, int(minutes[-1]) + 1, 30):
+        out.append(text(x(m), bottom + 17, f"{m}", t, 11, anchor="middle"))
+    out.append(text((LEFT + RIGHT) / 2, bottom + 36, "minutes since the first round", t, 11, anchor="middle"))
+    label_y = {}
+    for key, n, colour, dash, label in LINES:
+        pts = [(x(0), y(0))] + [(x(m), y(v)) for m, v in zip(minutes, series[(key, n)])]
+        path = " ".join(f"{'M' if i == 0 else 'L'}{px:.1f},{py:.1f}" for i, (px, py) in enumerate(pts))
+        out.append(f'<path d="{path}" fill="none" stroke="{t["panel"]}" stroke-width="5" stroke-linejoin="round"/>')
+        out.append(f'<path d="{path}" fill="none" stroke="{t[colour]}" stroke-width="2.25" stroke-linejoin="round"'
+                   f' stroke-linecap="round"{dash}/>')
+        last = series[(key, n)][-1]
+        ly = y(last) + 4
+        while any(abs(ly - o) < 30 for o in label_y.values()):  # keep end labels from overlapping
+            ly -= 30
+        label_y[(key, n)] = ly
+        r = rows[(key, n)]
+        out.append(f'<line x1="{RIGHT + 6}" x2="{RIGHT + 20}" y1="{ly - 4:.1f}" y2="{ly - 4:.1f}" stroke="{t[colour]}" stroke-width="2.25"{dash}/>')
+        out.append(text(RIGHT + 25, ly, label, t, 11.5, "ink", weight=600))
+        out.append(text(RIGHT + 25, ly + 14, f"{last:.1f} held, {r['cap_used_pct']:g}% of cap used", t, 11))
+    r100 = rows[("hold/synced", 100)]
+    fy = bottom + 62
+    out.append(text(16, fy, f"After two hours, 100 sensors at :00 still hold {r100['held_at_end_pct']:.1f}% of their readings. "
+                            f"The API used {r100['cap_used_pct']:g}% of its cap:", t, 11))
+    out.append(text(16, fy + 16, "it refuses the wave at :00, the sensors give up within seconds, and then nobody sends "
+                                 "until the next round.", t, 11))
+    out.append(text(16, fy + 32, "Spread over 5 minutes, nothing piles up for fleets of up to 1,200 sensors. Source: results/backlog.json.", t, 11))
+    h = fy + 46
+    return "\n".join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" {FONT}>',
+                      f'<rect width="{W}" height="{h}" fill="{t["surface"]}"/>', *out, "</svg>"])
+
+
+def main():
+    d = json.loads(pathlib.Path("results/backlog.json").read_text())
+    pathlib.Path("out").mkdir(exist_ok=True)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for mode, t in THEMES.items():
+            s = svg(d, t)
+            pathlib.Path(f"out/backlog-{mode}.svg").write_text(s, encoding="utf-8")
+            path = "assets/backlog.png" if mode == "light" else "assets/backlog-dark.png"
+            page = b.new_page(viewport={"width": W, "height": 300}, device_scale_factor=3)
+            page.set_content(f"<!doctype html><meta charset='utf-8'><style>body{{margin:0}}svg{{display:block}}</style>{s}")
+            page.locator("svg").screenshot(path=path)
+            print("saved", path)
+        b.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -13,3 +13,4 @@ jobs:
       - run: python tests/test_lambda.py
       - run: python tests/test_throttle.py
       - run: python tests/test_fleet.py
+      - run: python tests/test_backlog.py

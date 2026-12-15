@@ -72,6 +72,33 @@ python -m experiments.fleet_experiment    # about 2.5 minutes, most of it the re
 python chart_fleet.py
 ```
 
+## What if sensors keep the readings the API refused?
+In the fleet test a reading was gone once its retries ran out. The obvious fix is to keep it on the sensor and send it again next round. So `experiments/backlog_experiment.py` runs 24 rounds in a row (two hours) where each sensor adds its new reading to a queue and sends the queue oldest first, one request per reading, with the usual retries. When a reading runs out of retries the sensor stops and tries again at its next slot. The cap, retries and send times are the same as in the fleet test. Each point is the average of 10 runs, saved in `results/backlog.json`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/backlog-dark.png">
+  <img alt="Line chart of readings each sensor is still holding over two hours. 200 sensors at :00 climb to 15.7 each and 100 sensors at :00 climb to 9.4, both still rising. 50 sensors at :00 level off at about 2.1. 1,500 sensors spread over 5 minutes climb slowly to 0.6." src="assets/backlog.png">
+</picture>
+
+| Fleet | Throw away (today) | Keep: sent within 2 hours | Keep: still waiting at the end | Keep: typical wait |
+|---|---|---|---|---|
+| 50 at :00 | 33.4% lost | 91.2% | 8.8% | 5 min |
+| 100 at :00 | 64.5% lost | 60.7% | 39.3% | 15 min |
+| 200 at :00 | 81.7% lost | 34.8% | 65.3% | 20 min |
+| 200 over 30 s | 17.0% lost | 87.4% | 12.7% | 4 s |
+| 1,500 over 5 min | 3.1% lost | 97.4% | 2.6% | 0 s |
+
+Keeping readings helps a small synced fleet. At 50 sensors the queues stop growing after about an hour at 2.1 readings each, so nothing is lost and the typical reading arrives one round late. At 100 the queues never stop growing: each sensor holds 9.4 readings after two hours and is still adding about 0.25 a round.
+
+The API is not full when this happens. 100 synced sensors used 4% of the cap. Every round the wave at :00 empties the bucket, the sensors run out of retries within seconds, and then almost nobody sends until the next :00. A longer queue only makes each wave a little longer. Spread over 5 minutes, fleets of up to 800 sensors held nothing, and 1,200 sensors ended with about one reading waiting across the whole fleet.
+
+At 1,500 sensors spread over 5 minutes the fleet needs the whole cap. Keeping readings meant none were thrown away, but 2.6% were still waiting at the end, and the queue grew by about 0.03 readings per sensor every round without ever shrinking. There is no spare room in the cap to send the extra readings. Keeping readings is only safe below the cap, and the send slot from `report_offset()` is what gets a fleet there.
+
+```
+python -m experiments.backlog_experiment    # about 3 minutes
+python chart_backlog.py
+```
+
 ## Phase 2: AWS
 1. Before anything else, go to AWS Billing > Budgets and create a $0 budget alert to your email.
 2. Install the AWS SAM CLI and run `sam deploy --guided` in this folder. `template.yaml` creates the DynamoDB table `farm-readings`, the Lambda (write access to that one table only) and an HTTP API with POST /readings, capped at 5 requests a second.
@@ -85,10 +112,12 @@ template.yaml    AWS SAM template: table, Lambda, API with the request cap
 sensor_sim.py    fake farm sensors, writes to SQLite or sends to the API
 local_api.py     local stand-in for API Gateway, with SQLite as the table
 throttle.py      the API's request cap rebuilt locally
-experiments/     throttle_experiment.py (the four-way cap test) and fleet_experiment.py (the fleet test)
+experiments/     throttle_experiment.py (the four-way cap test), fleet_experiment.py (the fleet test)
+                 and backlog_experiment.py (sensors that keep refused readings)
 chart_fleet.py   draws assets/fleet.png and assets/fleet-dark.png from results/fleet.json
+chart_backlog.py draws assets/backlog.png and assets/backlog-dark.png from results/backlog.json
 dashboard.py     Streamlit dashboard
-tests/           test_lambda.py, test_throttle.py and test_fleet.py, no AWS needed
+tests/           test_lambda.py, test_throttle.py, test_fleet.py and test_backlog.py, no AWS needed
 results/         saved experiment output
 assets/          banner, dashboard screenshots and charts
 ```
@@ -101,6 +130,8 @@ The `lambda_function.py` in the root is an old stub and isn't used.
 - [x] Deploy template (template.yaml, passes cfn-lint)
 - [x] Request cap tested locally (experiments/throttle_experiment.py)
 - [x] Fleet test: how many sensors the cap carries, synced against spread out (experiments/fleet_experiment.py)
-- [ ] Sensors keep readings the API refused and resend them in the next round, then rerun the fleet test
+- [x] Sensors keep readings the API refused and resend them in the next round, then rerun the fleet test (experiments/backlog_experiment.py)
+- [ ] Send a sensor's held readings in one request (the Lambda takes a list), then rerun the backlog test
+- [ ] Bring the held readings into `sensor_sim.py` itself, saved to disk so a restart doesn't lose them
 - [ ] Budget alert set
 - [ ] Phase 2 deployed
