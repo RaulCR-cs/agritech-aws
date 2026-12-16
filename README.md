@@ -35,7 +35,7 @@ The real API only lets through 5 requests a second, and the simulator sends as f
 | How it sends | Stored | Lost | Requests | Time |
 |---|---|---|---|---|
 | As fast as possible, no retries | 18 | 282 | 300 | 1.7 s |
-| Retry a 429 with a random, growing wait | 300 | 0 | 649 | 58.0 s |
+| Retry a refused request after a random, growing wait | 300 | 0 | 649 | 58.0 s |
 | Paced at 5 a second | 300 | 0 | 300 | 59.8 s |
 | Paced at 4.5 a second | 300 | 0 | 300 | 66.5 s |
 
