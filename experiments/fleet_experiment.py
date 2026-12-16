@@ -1,17 +1,14 @@
 """fleet test: how many sensors can the 5 a second cap handle, and does it matter when they send?
 
-the throttle test sent one stream of 300 readings. a real farm has lots of sensors, each sending
-one reading every 5 min. on average the cap allows 5 x 300 = 1,500 requests per 5 min, but if
-every sensor's clock says :00 at once they all land together. this simulates one 5 min round for
-different fleet sizes and three send schedules:
+the cap allows 1,500 requests per 5 min on average, but if every sensor's clock hits :00 at once
+they all land together. one round for different fleet sizes and three schedules:
 
-  synced     every sensor sends at the start of the period
-  spread_30  each sensor picks its own second in the first 30 s (report_offset with period 30)
+  synced     everyone sends at the start
+  spread_30  each sensor picks its own second in the first 30 s
   spread_300 each sensor picks its own second in the full 5 min
 
-the cap is the same TokenBucket the local API uses, on a fake clock, and the retries are the same
-backoff as the simulator (5 retries, 0.2 s base, 5 s cap, full jitter). then a small check runs
-real sensors as threads against local_api.py over HTTP to make sure the sim matches.
+same TokenBucket and retries as the real code, on a fake clock. then a small run over real HTTP
+against local_api.py checks the sim matches.
 
   python -m experiments.fleet_experiment
   python chart_fleet.py
@@ -90,8 +87,7 @@ def real_round(schedule, n):
     srv.shutdown(); srv.server_close()
     refused_conn = sum(st == 0 for *_, log in results for _, st in log)
     delivered = sum(st == 200 for st, *_ in results)
-    # the local server answers one request at a time, so a wave of first tries takes a while and
-    # the bucket refills meanwhile. API Gateway answers them side by side.
+    # the local server answers one at a time so the bucket refills while it works, API Gateway doesn't.
     # only matters when every sensor fires at once
     firsts = [log[0][0] for *_, log in results] if SCHEDULES[schedule] == 0 else []
     assert stored == delivered, (stored, delivered)

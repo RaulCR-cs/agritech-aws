@@ -27,7 +27,7 @@ def poster(*statuses):
 waits = []
 assert sensor_sim.send(r, "u", retries=5, poster=poster(429, 503, 200), sleep=waits.append) == (200, 3)
 assert len(waits) == 2 and all(w >= 0 for w in waits)
-assert waits[0] <= 0.2 and waits[1] <= 0.4  # full jitter stays under base * 2^attempt
+assert waits[0] <= 0.2 and waits[1] <= 0.4  # the random wait stays under base * 2^attempt
 
 # no retries: a 429 counts as lost instead of crashing the run like the old code did
 assert sensor_sim.send(r, "u", retries=0, poster=poster(429)) == (429, 1)

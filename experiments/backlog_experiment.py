@@ -1,14 +1,7 @@
-"""backlog test: if sensors keep the readings the API refused and resend them next round,
-does a synced fleet catch up or does the backlog just keep growing?
+"""backlog test: if sensors hold on to readings the API refused and resend them next round,
+does a synced fleet catch up or does the pile keep growing?
 
-the fleet test only ran one round, and a reading that ran out of retries was gone. here every
-sensor holds on to refused readings and runs ROUNDS rounds in a row. each round it adds the new
-reading to the end of its queue and sends oldest first, one request per reading, normal retries.
-if a reading runs out of retries the sensor gives up for that round and tries again at its next
-slot. if it's still working through the queue when the next slot comes, the new reading just goes
-on the end.
-
-two policies, same fake clock and same TokenBucket as the fleet test:
+every sensor runs ROUNDS rounds in a row, sending oldest first. two policies:
 
   drop   a reading that runs out of retries gets thrown away (what the simulator does now)
   hold   it stays queued, up to HOLD_MAX readings, then the oldest gets dropped

@@ -3,8 +3,7 @@
   python -m experiments.fleet_experiment
   python chart_fleet.py
 
-one line per send schedule, share of readings lost as the fleet grows. plain svg, then playwright
-turns it into pngs
+one line per send schedule, share of readings lost as the fleet grows. needs playwright for the pngs
 """
 import json
 import math

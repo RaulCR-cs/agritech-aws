@@ -38,22 +38,21 @@ def post(endpoint, r):
 
 
 def backoff(attempt, base=0.2, cap=5.0, rng=random):
-    """how long to wait before retry attempt + 1. exponential backoff, full jitter"""
+    """how long to wait before the next retry: random, up to a cap that doubles each time"""
     return rng.uniform(0, min(cap, base * 2 ** attempt))
 
 
 def report_offset(sensor_id, period=300):
-    """which second of each period this sensor sends on, picked from a hash of its id.
+    """which second of each period this sensor sends on, from a hash of its id.
 
-    if every clock in the fleet says :00 they all hit the API at once. hashing the id spreads them
-    over the period without any coordination, and each sensor keeps the same slot every time.
+    spreads the fleet out so they don't all hit the API at :00, and each sensor keeps its slot.
     """
     h = int(hashlib.sha256(sensor_id.encode()).hexdigest(), 16)
     return (h % (period * 1000)) / 1000
 
 
 def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.sleep, log=None):
-    """send one reading, retrying 429s, 5xx and network errors (exponential backoff, full jitter).
+    """send one reading, retrying 429s, 5xx and network errors with a growing random wait.
 
     returns (final status, attempts). a 400 never gets retried since the reading itself is bad.
     log, if given, gets one (time, status) pair per attempt.
