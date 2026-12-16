@@ -1,5 +1,5 @@
-# Phase 2 as code (AWS SAM). Creates: 1 DynamoDB table, 1 Lambda, 1 HTTP API (POST /readings).
-# All three are in the AWS Free Tier at this project's size. Set the $0 budget alert BEFORE deploying.
+# phase 2 as code (AWS SAM). makes 1 DynamoDB table, 1 lambda, 1 HTTP API (POST /readings).
+# all free tier at this size. set the $0 budget alert BEFORE deploying.
 #   sam deploy --guided          # create
 #   sam delete                   # tear everything down when finished
 AWSTemplateFormatVersion: "2010-09-09"

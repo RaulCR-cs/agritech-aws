@@ -1,11 +1,10 @@
-"""Draws assets/backlog.png (and a dark version) from results/backlog.json.
+"""draws assets/backlog.png (and a dark one) from results/backlog.json
 
   python -m experiments.backlog_experiment
   python chart_backlog.py
 
-Sensors keep the readings the API refused and send them again next round. Each line is one fleet:
-how many readings each sensor is still holding after every 5 minute round, over two hours.
-Same look and colours as chart_fleet.py.
+one line per fleet: how many readings each sensor is still sitting on after every 5 min round,
+over two hours. same look as chart_fleet.py
 """
 import json
 import pathlib

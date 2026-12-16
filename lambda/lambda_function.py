@@ -1,6 +1,6 @@
-"""Phase 2: AWS Lambda behind API Gateway. Receives one sensor reading (JSON) and stores it in DynamoDB.
+"""phase 2: lambda behind API Gateway. takes one sensor reading (JSON) and stores it in DynamoDB.
 
-DynamoDB table: name from env TABLE_NAME (default "farm-readings"),
+table name comes from env TABLE_NAME (default "farm-readings"),
 partition key "sensor_id" (String), sort key "ts" (Number).
 """
 import base64

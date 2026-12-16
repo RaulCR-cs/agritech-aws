@@ -1,10 +1,10 @@
-"""Draws assets/fleet.png (and a dark version) from results/fleet.json.
+"""draws assets/fleet.png (and a dark one) from results/fleet.json
 
   python -m experiments.fleet_experiment
   python chart_fleet.py
 
-One line per send schedule: the share of readings lost as the fleet grows. Plain SVG built
-from the numbers, then Playwright turns it into PNGs.
+one line per send schedule, share of readings lost as the fleet grows. plain svg, then playwright
+turns it into pngs
 """
 import json
 import math
@@ -50,7 +50,7 @@ def svg(d, t):
             continue
         out.append(text(x(n), bottom + 17, f"{n:,}", t, 11, anchor="middle"))
     out.append(text((LEFT + RIGHT) / 2, bottom + 36, "sensors in the fleet (log scale)", t, 11, anchor="middle"))
-    # The most the cap could carry if the sensors took perfect turns.
+    # most the cap could carry if the sensors took perfect turns
     out.append(f'<line x1="{x(cap_avg):.1f}" x2="{x(cap_avg):.1f}" y1="{TOP}" y2="{bottom}" stroke="{t["ink2"]}" stroke-dasharray="2 3"/>')
     out.append(text(x(cap_avg) - 6, y(16), f"{cap_avg:,} = {d['cap_rate']:g}/s &#215; {d['period_s']} s, the most", t, 11, anchor="end"))
     out.append(text(x(cap_avg) - 6, y(16) + 15, "it could take with perfect turns", t, 11, anchor="end"))
@@ -67,7 +67,7 @@ def svg(d, t):
         out.append(f'<line x1="{RIGHT + 6}" x2="{RIGHT + 20}" y1="{ly - 4:.1f}" y2="{ly - 4:.1f}" stroke="{t[s]}" stroke-width="2.25"{DASH[s]}/>')
         out.append(text(RIGHT + 25, ly, NAMES[s], t, 11.5, "ink", weight=600))
         out.append(text(RIGHT + 25, ly + 14, f"{last['lost_pct']:.1f}% lost at {last['fleet']:,}", t, 11))
-    # Call out 100 sensors, where the gap is easiest to read.
+    # call out 100 sensors, easiest place to see the gap
     syn, spr = by_n["synced"][100], by_n["spread_300"][100]
     cx, cy = x(100), y(syn["lost_pct"])
     out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="none" stroke="{t["ink"]}" stroke-width="1.25"/>')

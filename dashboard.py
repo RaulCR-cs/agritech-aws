@@ -1,4 +1,4 @@
-"""Streamlit dashboard for the sensor readings.  Run: streamlit run dashboard.py"""
+"""streamlit dashboard for the sensor readings. run: streamlit run dashboard.py"""
 import sqlite3
 import pandas as pd
 import streamlit as st

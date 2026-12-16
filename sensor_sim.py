@@ -1,11 +1,11 @@
-"""Fake farm sensors. Phase 1 writes readings to a local SQLite DB (free, no cloud).
-Phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the same JSON there.
+"""fake farm sensors. phase 1 writes readings to a local SQLite db (free, no cloud).
+phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the same JSON there.
 
   python sensor_sim.py --readings 200
   python sensor_sim.py --readings 100 --endpoint http://127.0.0.1:8600/readings --rate 4.5
 
-The run back-fills history, so it sends as fast as it can unless --rate is set. The deployed API
-allows 5 requests a second, so a refused request (429) is retried with a growing, random wait.
+it back-fills history, so it sends as fast as it can unless you set --rate. the deployed API allows
+5 requests a second, so a 429 gets retried with a growing random wait.
 """
 import argparse, hashlib, json, math, random, sqlite3, time, urllib.error, urllib.request
 
@@ -14,7 +14,7 @@ SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
 
 
 def reading(sensor_id, t):
-    """Daily temperature cycle + slow drift, humidity moving opposite to temperature, soil drying until 'watered'."""
+    """daily temp cycle plus slow drift, humidity goes opposite to temp, soil dries out until 'watered'"""
     s = STATE.setdefault(sensor_id, {"soil": random.uniform(30, 40), "drift": 0.0})
     hour = (t / 3600) % 24
     s["drift"] += random.gauss(0, 0.05)
@@ -26,7 +26,7 @@ def reading(sensor_id, t):
 
 
 def post(endpoint, r):
-    """POST one reading and return the HTTP status. Network errors count as 0."""
+    """POST one reading and return the HTTP status (network errors count as 0)"""
     req = urllib.request.Request(endpoint, data=json.dumps(r).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
@@ -38,24 +38,24 @@ def post(endpoint, r):
 
 
 def backoff(attempt, base=0.2, cap=5.0, rng=random):
-    """Wait before retry number attempt + 1: exponential backoff with full jitter."""
+    """how long to wait before retry attempt + 1. exponential backoff, full jitter"""
     return rng.uniform(0, min(cap, base * 2 ** attempt))
 
 
 def report_offset(sensor_id, period=300):
-    """Second within each reporting period when this sensor sends, picked from a hash of its id.
+    """which second of each period this sensor sends on, picked from a hash of its id.
 
-    A fleet whose clocks all say :00 would hit the API at the same moment. Hashing the id spreads
-    the sensors across the period with no coordination, and each sensor keeps the same slot every time.
+    if every clock in the fleet says :00 they all hit the API at once. hashing the id spreads them
+    over the period without any coordination, and each sensor keeps the same slot every time.
     """
     h = int(hashlib.sha256(sensor_id.encode()).hexdigest(), 16)
     return (h % (period * 1000)) / 1000
 
 
 def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.sleep, log=None):
-    """Send one reading, retrying 429s, 5xx and network errors with exponential backoff and full jitter.
+    """send one reading, retrying 429s, 5xx and network errors (exponential backoff, full jitter).
 
-    Returns (final status, attempts). A 400 is never retried: the reading itself is bad.
+    returns (final status, attempts). a 400 never gets retried since the reading itself is bad.
     log, if given, gets one (time, status) pair per attempt.
     """
     for attempt in range(retries + 1):
@@ -68,7 +68,7 @@ def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.slee
 
 
 def run(endpoint, readings, retries=5, rate=None, log=None):
-    """Send readings x 3 sensors to endpoint and return a summary dict."""
+    """send readings x 3 sensors to endpoint, return a summary dict"""
     t0, gap, start = int(time.time()) - readings * 300, (1 / rate if rate else 0), time.perf_counter()
     stats = {"sent": 0, "delivered": 0, "lost": 0, "attempts": 0}
     for i in range(readings):

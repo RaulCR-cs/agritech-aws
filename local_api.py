@@ -1,14 +1,14 @@
-"""Phase 2 dry run, no AWS: a local stand-in for API Gateway + DynamoDB.
+"""phase 2 dry run without AWS: a local stand-in for API Gateway + DynamoDB.
 
-POST /readings is turned into the same event API Gateway would send, passed to the real
-lambda_handler, and stored in a SQLite "table" (local_cloud.db) instead of DynamoDB.
+POST /readings gets turned into the same event API Gateway would send, goes through the real
+lambda_handler, and lands in a SQLite "table" (local_cloud.db) instead of DynamoDB.
 
   python local_api.py                      # terminal 1
   python sensor_sim.py --readings 50 --endpoint http://127.0.0.1:8600/readings   # terminal 2
 
-Use 127.0.0.1, not localhost: on Windows, localhost tries IPv6 first and adds ~2 s to every request.
-Add --throttle to apply the same request cap as template.yaml (extra requests get a 429).
-Optional args: python local_api.py [port] [db_path] [--throttle]
+use 127.0.0.1 not localhost. on windows localhost tries IPv6 first and adds ~2 s to every request.
+--throttle turns on the same request cap as template.yaml (extra requests get a 429).
+optional args: python local_api.py [port] [db_path] [--throttle]
 """
 import argparse, json, os, sqlite3, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -18,7 +18,7 @@ from throttle import TokenBucket, limits_from_template
 
 
 class SqliteTable:
-    """Same put_item call as a DynamoDB Table. Same key as DynamoDB too: (sensor_id, ts) overwrites."""
+    """same put_item call as a DynamoDB Table, same key too: (sensor_id, ts) overwrites"""
     def __init__(self, path="local_cloud.db"):
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS readings (sensor_id TEXT, ts INTEGER, temp_c REAL,"
@@ -38,7 +38,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/readings":
             return self.reply(404, json.dumps({"message": "Not Found"}))
         if self.bucket and not self.bucket.take():
-            # Same status and body an HTTP API sends when its route is over the limit.
+            # same status and body an HTTP API sends when the route is over the limit
             return self.reply(429, json.dumps({"message": "Too Many Requests"}))
         res = lf.lambda_handler({"body": body, "isBase64Encoded": False, "rawPath": self.path}, None)
         self.reply(res["statusCode"], res["body"])

@@ -1,4 +1,4 @@
-"""Test the Lambda locally with a fake table (no AWS needed).  Run: python tests/test_lambda.py"""
+"""test the lambda locally with a fake table (no AWS). run: python tests/test_lambda.py"""
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambda"))
 import lambda_function as lf
@@ -15,7 +15,7 @@ assert ok["statusCode"] == 200 and len(lf._table.items) == 1, ok
 assert bad["statusCode"] == 400 and hot["statusCode"] == 400, (bad, hot)
 print("lambda tests passed:", ok["body"], "|", json.loads(bad["body"])["error"], "|", json.loads(hot["body"])["error"])
 
-# Edge cases: bad types must give 400 (not crash), humidity/soil checked, base64 bodies from API Gateway work.
+# edge cases: bad types should 400 not crash, humidity/soil get checked, base64 bodies from API Gateway work
 import base64
 good = {"sensor_id": "field-A", "ts": 2, "temp_c": 20, "humidity": 50, "soil_moisture": 30}
 cases = {

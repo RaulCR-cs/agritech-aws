@@ -1,17 +1,17 @@
-"""Backlog test: if a sensor keeps the readings the API refused and sends them again next round,
-does a synced fleet catch up, or does the backlog keep growing?
+"""backlog test: if sensors keep the readings the API refused and resend them next round,
+does a synced fleet catch up or does the backlog just keep growing?
 
-The fleet test ran one 5 minute round, and a reading that ran out of retries was gone. Here every
-sensor holds on to refused readings and runs for ROUNDS rounds in a row. Each round it adds its new
-reading to the end of its queue and sends the queue oldest first, one request per reading, with
-the usual retries. When a reading runs out of retries the sensor stops for that round and tries
-again at its next slot. A sensor that is still working through its queue when its next slot comes
-just adds the new reading to the end.
+the fleet test only ran one round, and a reading that ran out of retries was gone. here every
+sensor holds on to refused readings and runs ROUNDS rounds in a row. each round it adds the new
+reading to the end of its queue and sends oldest first, one request per reading, normal retries.
+if a reading runs out of retries the sensor gives up for that round and tries again at its next
+slot. if it's still working through the queue when the next slot comes, the new reading just goes
+on the end.
 
-Two policies are compared on the same simulated clock and the same TokenBucket as the fleet test:
+two policies, same fake clock and same TokenBucket as the fleet test:
 
-  drop   a reading that runs out of retries is thrown away (what the simulator does today)
-  hold   it stays in the sensor's queue, up to HOLD_MAX readings, then the oldest is dropped
+  drop   a reading that runs out of retries gets thrown away (what the simulator does now)
+  hold   it stays queued, up to HOLD_MAX readings, then the oldest gets dropped
 
   python -m experiments.backlog_experiment
   python chart_backlog.py
@@ -29,7 +29,7 @@ SEEDS = 10
 
 
 def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS):
-    """Run `rounds` reporting rounds back to back. Returns totals plus per round counts."""
+    """run `rounds` rounds back to back, returns totals and per round counts"""
     rng, now = random.Random(seed), [0.0]
     bucket = TokenBucket(rate, burst, clock=lambda: now[0])
     queues = [collections.deque() for _ in range(n)]   # each item is the time the reading was due

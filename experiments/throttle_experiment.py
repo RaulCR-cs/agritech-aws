@@ -1,8 +1,8 @@
-"""Throttle rehearsal: what happens when the simulator meets the 5 requests a second cap in template.yaml.
+"""throttle rehearsal: what happens when the simulator hits the 5 a second cap in template.yaml
 
-Last night's dry run pushed 300 readings through in 7.7 s, about 39 a second. The deployed API
-would refuse most of that. This runs the same 300 readings against local_api.py with the cap on,
-four ways, and saves what got through to results/throttle.json.
+the dry run pushed 300 readings through in 7.7 s, about 39 a second. the deployed API would refuse
+most of that. this runs the same 300 against local_api.py with the cap on, four ways, and saves
+what got through to results/throttle.json.
 
   python -m experiments.throttle_experiment
 """
@@ -30,7 +30,7 @@ def one_run(retries, rate):
     st = sensor_sim.run(url, READINGS, retries=retries, rate=rate, log=log)
     stored = lf._table.db.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
     srv.shutdown(); srv.server_close()
-    # Per second of the run: requests let through vs refused with a 429.
+    # per second: requests let through vs refused with a 429
     secs = int(max(t for t, _ in log) - t_start) + 1
     ok, refused = [0] * secs, [0] * secs
     for t, status in log:

@@ -1,17 +1,17 @@
-"""Fleet test: how many sensors can the 5 requests a second cap carry, and does it matter when they send?
+"""fleet test: how many sensors can the 5 a second cap handle, and does it matter when they send?
 
-The throttle test sent one stream of 300 readings. A real farm has many sensors, each sending one
-reading every 5 minutes. On average the cap allows 5 x 300 = 1,500 requests per 5 minutes, but if
-every sensor's clock says :00 at once they all arrive together. This simulates one 5 minute round
-for fleets of different sizes and three send schedules:
+the throttle test sent one stream of 300 readings. a real farm has lots of sensors, each sending
+one reading every 5 min. on average the cap allows 5 x 300 = 1,500 requests per 5 min, but if
+every sensor's clock says :00 at once they all land together. this simulates one 5 min round for
+different fleet sizes and three send schedules:
 
   synced     every sensor sends at the start of the period
-  spread_30  each sensor sends at its own second in the first 30 s (report_offset with period 30)
-  spread_300 each sensor sends at its own second in the full 5 minutes
+  spread_30  each sensor picks its own second in the first 30 s (report_offset with period 30)
+  spread_300 each sensor picks its own second in the full 5 min
 
-The cap is the same TokenBucket the local API uses, on a simulated clock, and the retries are the
-same backoff the simulator uses (5 retries, 0.2 s base, 5 s cap, full jitter). A small check then
-runs real sensors as threads against local_api.py over HTTP to make sure the simulation matches.
+the cap is the same TokenBucket the local API uses, on a fake clock, and the retries are the same
+backoff as the simulator (5 retries, 0.2 s base, 5 s cap, full jitter). then a small check runs
+real sensors as threads against local_api.py over HTTP to make sure the sim matches.
 
   python -m experiments.fleet_experiment
   python chart_fleet.py
@@ -39,7 +39,7 @@ def offsets(schedule, n):
 
 
 def simulate(schedule, n, seed, rate, burst):
-    """One reporting round on a simulated clock. Returns delivered, lost, requests and delivery delays."""
+    """one round on a fake clock. returns delivered, lost, requests and delivery delays"""
     rng, now = random.Random(seed), [0.0]
     bucket = TokenBucket(rate, burst, clock=lambda: now[0])
     events = [(t, i, i, 0, t) for i, t in enumerate(offsets(schedule, n))]  # (time, tiebreak, sensor, attempt, due)
@@ -70,12 +70,12 @@ def summarise(runs, n):
 
 
 def real_round(schedule, n):
-    """The same round with real threads, real HTTP, the real send() and wall-clock sleeps."""
+    """same round with real threads, real HTTP, the real send() and actual sleeps"""
     srv = local_api.make_server(0, ":memory:", throttle=True)
     srv.socket.listen(512)  # the default backlog of 5 would refuse connections a real API Gateway accepts
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/readings"
-    results, start = [None] * n, time.perf_counter() + 0.5  # half a second for every thread to be waiting
+    results, start = [None] * n, time.perf_counter() + 0.5  # give every thread half a sec to start waiting
 
     def sensor(i, off):
         r = sensor_sim.reading(f"sensor-{i:04d}", 1_700_000_000)
@@ -90,9 +90,9 @@ def real_round(schedule, n):
     srv.shutdown(); srv.server_close()
     refused_conn = sum(st == 0 for *_, log in results for _, st in log)
     delivered = sum(st == 200 for st, *_ in results)
-    # The local server answers one request at a time, so a wave of first tries takes a while to get
-    # through and the bucket refills meanwhile. API Gateway answers them side by side.
-    # Only means something when every sensor fires at once.
+    # the local server answers one request at a time, so a wave of first tries takes a while and
+    # the bucket refills meanwhile. API Gateway answers them side by side.
+    # only matters when every sensor fires at once
     firsts = [log[0][0] for *_, log in results] if SCHEDULES[schedule] == 0 else []
     assert stored == delivered, (stored, delivered)
     return {"delivered": delivered, "lost": n - delivered, "requests": sum(a for _, a, _ in results),
