@@ -25,12 +25,12 @@ Runs the real Lambda code behind a local stand-in for API Gateway, with SQLite i
 .venv\Scripts\python local_api.py
 .venv\Scripts\python sensor_sim.py --readings 100 --endpoint http://127.0.0.1:8600/readings
 ```
-Use 127.0.0.1, not localhost. On Windows, localhost tries IPv6 first and adds about 2 s to every request (measured 2.11 s vs 0.015 s).
+Use 127.0.0.1, not localhost. On Windows localhost adds about 2 seconds to every request.
 
-Result on 2026-12-11: 300 readings sent, 300 stored, 7.7 s total. Four bad requests (missing fields, humidity 150, null timestamp, broken JSON) all came back as 400 and nothing was stored.
+On Dec 11 all 300 readings got stored in 7.7 s, and four broken ones (missing fields, humidity 150 and so on) got rejected like they should.
 
 ## What happens at the 5 a second cap
-The deployed API allows 5 requests a second with a burst of 10, and the simulator sends as fast as it can. So I rebuilt the cap locally (`throttle.py`, a token bucket that reads its numbers from `template.yaml`) and sent the same 300 readings four ways (`experiments/throttle_experiment.py`, results in `results/throttle.json`):
+The real API only lets through 5 requests a second, and the simulator sends as fast as it can. So I copied that limit locally (`throttle.py`) and sent the same 300 readings four ways (`experiments/throttle_experiment.py`):
 
 | How it sends | Stored | Lost | Requests | Time |
 |---|---|---|---|---|
@@ -39,12 +39,12 @@ The deployed API allows 5 requests a second with a burst of 10, and the simulato
 | Paced at 5 a second | 300 | 0 | 300 | 59.8 s |
 | Paced at 4.5 a second | 300 | 0 | 300 | 66.5 s |
 
-Without retries, 94% of the readings were refused. Retries saved all of them but took twice the requests. Pacing at the cap got everything through with no wasted requests and took about as long, so the simulator now has a `--rate` option, and it still retries 429s, server errors and dropped connections (never a 400, since that reading is bad). `python local_api.py --throttle` turns the cap on for the dry run.
+Without retries 94% got refused. Retries saved all of them but took twice the requests. Just sending at 5 a second got everything through in about the same time, so the simulator has a `--rate` option now.
 
 ## How many sensors can the cap carry?
-The cap test above was one simulator sending a backlog. A real farm has many sensors, each sending one reading every 5 minutes. At 5 a second the API takes up to 1,500 requests per 5 minutes, so on paper it holds 1,500 sensors. That only works if they take turns. Sensors with synced clocks all wake at :00 and hit the API in the same second.
+A real farm has lots of sensors, each sending a reading every 5 minutes. On paper the limit handles 1,500 of them, but only if they take turns. If their clocks are synced they all send at :00 in the same second.
 
-`experiments/fleet_experiment.py` simulates one 5 minute round for fleets of 10 to 1,500 sensors and three send times: all at :00, each at its own second in the first 30 s, or each at its own second across the full 5 minutes. The cap is the same token bucket the local API uses, on a simulated clock, and the retries are the simulator's own (5 retries, waits starting at 0.2 s). Each point is the average of 30 runs, saved in `results/fleet.json`.
+`experiments/fleet_experiment.py` tries fleets of 10 to 1,500 sensors sending all at :00, spread over 30 seconds, or spread over the full 5 minutes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/fleet-dark.png">
@@ -61,11 +61,11 @@ The cap test above was one simulator sending a backlog. A real farm has many sen
 | 1,200 | 96.8% | 84.9% | 0.02% |
 | 1,500 | 97.5% | 87.8% | 2.5% |
 
-With every sensor at :00, the API starts losing readings at 25 sensors and loses most of them by 100, even though it has room for 1,500. The reason is in the retries. Five retries with these waits add up to about 6 seconds at most, so a sensor gives up quickly, and in 6 seconds the cap lets through 10 + 5 × 6 = 40 requests. 100 sensors at once also send 5.3 requests per reading, so the retries add load right when the API is full. Spreading the same sensors over the full 5 minutes loses nothing up to 1,200 sensors. At 1,500, where the fleet needs the whole cap, 2.5% are still lost because random slots sometimes bunch up.
+All at :00, it starts losing readings at just 25 sensors and loses most of them by 100. A sensor gives up after about 6 seconds of retrying, and only about 40 requests get through in 6 seconds. Spread over 5 minutes, nothing's lost up to 1,200 sensors.
 
-The fix is `report_offset()` in `sensor_sim.py`. Each sensor hashes its own id to pick a second within the 5 minutes and always sends at that second, so the fleet spreads out without any sensor knowing about the others.
+So now each sensor picks its own second to send at from its id (`report_offset()` in `sensor_sim.py`), and the fleet spreads itself out.
 
-To check the simulation, the experiment also runs real sensors as threads against `local_api.py` over HTTP with the cap on. 100 sensors at :00 lost 59%, 56% and 59% in three runs, against 64.4% simulated. 200 sensors spread over 30 s lost 17%, 16.5% and 16.5%, against 16.9%. The real runs lose a little less when everything arrives at once because the local server answers one request at a time: it took about 2 s to answer the first wave of 100, and the bucket refilled during that time. API Gateway answers requests side by side, so the simulation is probably closer to what AWS would do.
+I also ran real sensors against the local API to check the sim. 100 at :00 lost about 58% for real against 64.4% simulated, and 200 over 30 s lost about 16.7% against 16.9%, so the sim's about right.
 
 ```
 python -m experiments.fleet_experiment    # about 2.5 minutes, most of it the real HTTP check
@@ -73,7 +73,7 @@ python chart_fleet.py
 ```
 
 ## What if sensors keep the readings the API refused?
-In the fleet test a reading was gone once its retries ran out. The obvious fix is to keep it on the sensor and send it again next round. So `experiments/backlog_experiment.py` runs 24 rounds in a row (two hours) where each sensor adds its new reading to a queue and sends the queue oldest first, one request per reading, with the usual retries. When a reading runs out of retries the sensor stops and tries again at its next slot. The cap, retries and send times are the same as in the fleet test. Each point is the average of 10 runs, saved in `results/backlog.json`.
+In the fleet test a reading was gone once its retries ran out. The obvious fix is to keep it and send it again next round, so `experiments/backlog_experiment.py` runs two hours of that.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/backlog-dark.png">
@@ -88,11 +88,11 @@ In the fleet test a reading was gone once its retries ran out. The obvious fix i
 | 200 over 30 s | 17.0% lost | 87.4% | 12.7% | 4 s |
 | 1,500 over 5 min | 3.1% lost | 97.4% | 2.6% | 0 s |
 
-Keeping readings helps a small synced fleet. At 50 sensors the queues stop growing after about an hour at 2.1 readings each, so nothing is lost and the typical reading arrives one round late. At 100 the queues never stop growing: each sensor holds 9.4 readings after two hours and is still adding about 0.25 a round.
+It helps a small synced fleet. At 50 sensors the pile levels off after about an hour and nothing's lost. At 100 it just keeps growing.
 
-The API is not full when this happens. 100 synced sensors used 4% of the cap. Every round the wave at :00 empties the bucket, the sensors run out of retries within seconds, and then almost nobody sends until the next :00. A longer queue only makes each wave a little longer. Spread over 5 minutes, fleets of up to 800 sensors held nothing, and 1,200 sensors ended with about one reading waiting across the whole fleet.
+The API's barely being used though. 100 synced sensors only used 4% of it. They all pile in at :00, give up within seconds, and then nobody sends anything until the next :00.
 
-At 1,500 sensors spread over 5 minutes the fleet needs the whole cap. Keeping readings meant none were thrown away, but 2.6% were still waiting at the end, and the queue grew by about 0.03 readings per sensor every round without ever shrinking. There is no spare room in the cap to send the extra readings. Keeping readings is only safe below the cap, and the send slot from `report_offset()` is what gets a fleet there.
+At 1,500 spread out sensors there's no spare room left, so the pile grows slowly forever. Keeping readings only works when the fleet's under the limit, and spreading them out is what gets it there.
 
 ```
 python -m experiments.backlog_experiment    # about 3 minutes
@@ -112,12 +112,10 @@ template.yaml    AWS SAM template: table, Lambda, API with the request cap
 sensor_sim.py    fake farm sensors, writes to SQLite or sends to the API
 local_api.py     local stand-in for API Gateway, with SQLite as the table
 throttle.py      the API's request cap rebuilt locally
-experiments/     throttle_experiment.py (the four-way cap test), fleet_experiment.py (the fleet test)
-                 and backlog_experiment.py (sensors that keep refused readings)
-chart_fleet.py   draws assets/fleet.png and assets/fleet-dark.png from results/fleet.json
-chart_backlog.py draws assets/backlog.png and assets/backlog-dark.png from results/backlog.json
+experiments/     the rate limit, fleet and backlog tests above
+chart_*.py       draw the charts from results/
 dashboard.py     Streamlit dashboard
-tests/           test_lambda.py, test_throttle.py, test_fleet.py and test_backlog.py, no AWS needed
+tests/           no AWS needed
 results/         saved experiment output
 assets/          banner, dashboard screenshots and charts
 ```
@@ -127,11 +125,11 @@ The `lambda_function.py` in the root is an old stub and isn't used.
 - [x] Phase 1 running + screenshot
 - [x] Lambda code + local test (lambda/lambda_function.py, tests/test_lambda.py)
 - [x] Phase 2 dry run locally (local_api.py)
-- [x] Deploy template (template.yaml, passes cfn-lint)
+- [x] Deploy template (template.yaml)
 - [x] Request cap tested locally (experiments/throttle_experiment.py)
 - [x] Fleet test: how many sensors the cap carries, synced against spread out (experiments/fleet_experiment.py)
-- [x] Sensors keep readings the API refused and resend them in the next round, then rerun the fleet test (experiments/backlog_experiment.py)
-- [ ] Send a sensor's held readings in one request (the Lambda takes a list), then rerun the backlog test
-- [ ] Bring the held readings into `sensor_sim.py` itself, saved to disk so a restart doesn't lose them
+- [x] Sensors keep refused readings and resend them (experiments/backlog_experiment.py)
+- [ ] Send a sensor's held readings in one request
+- [ ] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
 - [ ] Budget alert set
 - [ ] Phase 2 deployed
