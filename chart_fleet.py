@@ -10,10 +10,10 @@ import math
 import pathlib
 
 THEMES = {
-    "light": dict(surface="#e0e2de", panel="#eceeea", ink="#0f0f12", ink2="#4c5157", grid="#d0d3ce",
-                  synced="#a7802f", spread_30="#7f97a2", spread_300="#3f5a65"),
-    "dark": dict(surface="#0f0f12", panel="#18191d", ink="#e0e2de", ink2="#9a9fa5", grid="#2a2c31",
-                 synced="#c49a45", spread_30="#99adb6", spread_300="#6f8c99"),
+    "light": dict(surface="#efdfe3", panel="#f6ecee", ink="#240a13", ink2="#5e2d3a", grid="#e0c6cd",
+                  synced="#a07820", spread_30="#c46a85", spread_300="#6e1a33"),
+    "dark": dict(surface="#240a13", panel="#2e121b", ink="#efdfe3", ink2="#c49aa5", grid="#3d1b26",
+                 synced="#c4952a", spread_30="#d66a89", spread_300="#b8546f"),
 }
 NAMES = {"synced": "All send at :00", "spread_30": "Spread over 30 s", "spread_300": "Spread over 5 min"}
 DASH = {"synced": "", "spread_30": ' stroke-dasharray="6 4"', "spread_300": ' stroke-dasharray="1.5 3.5"'}
