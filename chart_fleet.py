@@ -65,7 +65,7 @@ def svg(d, t):
         ly = y(last["lost_pct"]) + 4 + {"synced": -6, "spread_30": 6, "spread_300": 0}[s]
         out.append(f'<line x1="{RIGHT + 6}" x2="{RIGHT + 20}" y1="{ly - 4:.1f}" y2="{ly - 4:.1f}" stroke="{t[s]}" stroke-width="2.25"{DASH[s]}/>')
         out.append(text(RIGHT + 25, ly, NAMES[s], t, 11.5, "ink", weight=600))
-        out.append(text(RIGHT + 25, ly + 14, f"{last['lost_pct']:.1f}% lost at {last['fleet']:,}", t, 11))
+        out.append(text(RIGHT + 25, ly + 14, f"{last['lost_pct'] + 1e-9:.1f}% lost at {last['fleet']:,}", t, 11))
     # call out 100 sensors, easiest place to see the gap
     syn, spr = by_n["synced"][100], by_n["spread_300"][100]
     cx, cy = x(100), y(syn["lost_pct"])

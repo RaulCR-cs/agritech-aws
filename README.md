@@ -48,7 +48,7 @@ A real farm has lots of sensors, each sending a reading every 5 minutes. On pape
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/fleet-dark.png">
-  <img alt="Line chart of readings lost against fleet size for three send times. With every sensor sending at :00, 4.3% are lost at 25 sensors, 64.4% at 100 and 97.5% at 1,500. Spread over 30 s, nothing is lost up to 100 sensors, then 16.9% at 200 and 87.8% at 1,500. Spread over 5 minutes, nothing is lost up to 800 sensors, then 0.02% at 1,200 and 2.5% at 1,500." src="assets/fleet.png">
+  <img alt="Line chart of readings lost against fleet size for three send times. With every sensor sending at :00, 4.3% are lost at 25 sensors, 64.4% at 100 and 97.5% at 1,500. Spread over 30 s, nothing is lost up to 100 sensors, then 16.9% at 200 and 87.9% at 1,500. Spread over 5 minutes, nothing is lost up to 800 sensors, then 0.02% at 1,200 and 2.5% at 1,500." src="assets/fleet.png">
 </picture>
 
 | Sensors | All at :00, lost | Spread over 30 s, lost | Spread over 5 min, lost |
@@ -59,7 +59,7 @@ A real farm has lots of sensors, each sending a reading every 5 minutes. On pape
 | 200 | 81.6% | 16.9% | 0% |
 | 400 | 90.7% | 56.3% | 0% |
 | 1,200 | 96.8% | 84.9% | 0.02% |
-| 1,500 | 97.5% | 87.8% | 2.5% |
+| 1,500 | 97.5% | 87.9% | 2.5% |
 
 All at :00, it starts losing readings at just 25 sensors and loses most of them by 100. A sensor gives up after about 6 seconds of retrying, and only about 40 requests get through in 6 seconds. Spread over 5 minutes, 1,200 sensors only lost 7 readings out of 36,000.
 
@@ -115,7 +115,7 @@ throttle.py      the API's request cap rebuilt locally
 experiments/     the rate limit, fleet and backlog tests above
 chart_*.py       draw the charts from results/
 dashboard.py     Streamlit dashboard
-tests/           no AWS needed
+tests/           no AWS needed, and one checks the numbers on this page against results/
 results/         saved experiment output
 assets/          banner, dashboard screenshots and charts
 ```

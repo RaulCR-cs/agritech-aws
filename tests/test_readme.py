@@ -1,0 +1,71 @@
+"""The README's numbers, worked out again from results/.
+
+  python tests/test_readme.py
+"""
+import json
+import pathlib
+from decimal import ROUND_HALF_UP, Decimal
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def load(name):
+    return json.loads((ROOT / "results" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def one(x):
+    """one decimal place, with halves going up"""
+    return str(Decimal(str(x)).quantize(Decimal("0.1"), ROUND_HALF_UP))
+
+
+def pct(x):
+    return "0%" if x == 0 else f"{x:.2f}%" if x < 0.1 else f"{one(x)}%"
+
+
+def wait(seconds):
+    return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f} s"
+
+
+throttle, fleet, backlog = load("throttle"), load("fleet"), load("backlog")
+modes = list(throttle["modes"].values())
+lost = {(s, r["fleet"]): r["lost_pct"] for s, rows in fleet["schedules"].items() for r in rows}
+kept = {(key, r["fleet"]): r for key, rows in backlog["results"].items() for r in rows}
+
+quotes = [f"| {m['delivered']} | {m['lost']} | {m['attempts']} | {m['seconds']:.1f} s |" for m in modes]
+quotes.append(f"Without retries {modes[0]['refused'] / modes[0]['sent']:.0%} got refused.")
+for n in (25, 50, 100, 200, 400, 1200, 1500):
+    quotes.append(f"| {n:,} | " + " | ".join(pct(lost[s, n]) for s in ("synced", "spread_30", "spread_300")) + " |")
+quotes += [
+    f"{pct(lost['synced', 25])} are lost at 25 sensors, {pct(lost['synced', 100])} at 100 and {pct(lost['synced', 1500])} at 1,500.",
+    f"then {pct(lost['spread_30', 200])} at 200 and {pct(lost['spread_30', 1500])} at 1,500.",
+    f"then {pct(lost['spread_300', 1200])} at 1,200 and {pct(lost['spread_300', 1500])} at 1,500.",
+]
+for c in fleet["check"]:
+    real = sum(c["real_lost_pct"]) / len(c["real_lost_pct"])
+    if (c["schedule"], c["fleet"]) == ("synced", 100):
+        quotes.append(f"100 at :00 lost about {real:.0f}% for real against {c['sim_lost_pct']:.1f}% simulated")
+    if (c["schedule"], c["fleet"]) == ("spread_30", 200):
+        quotes.append(f"200 over 30 s lost about {real:.1f}% against {c['sim_lost_pct']:.1f}%")
+for label, s, n in (("50 at :00", "synced", 50), ("100 at :00", "synced", 100), ("200 at :00", "synced", 200),
+                    ("200 over 30 s", "spread_30", 200), ("1,500 over 5 min", "spread_300", 1500)):
+    drop, hold = kept[f"drop/{s}", n], kept[f"hold/{s}", n]
+    quotes.append(f"| {label} | {one(drop['dropped_pct'])}% lost | {one(hold['delivered_pct'])}% | "
+                  f"{one(hold['held_at_end_pct'])}% | {wait(hold['delay_p50'])} |")
+
+
+def pile(s, n):
+    """readings each sensor still holds after the last round"""
+    return kept[f"hold/{s}", n]["held_by_round"][-1] / n
+
+
+quotes += [
+    f"200 sensors at :00 climb to {pile('synced', 200):.1f} each and 100 sensors at :00 climb to {pile('synced', 100):.1f}",
+    f"50 sensors at :00 level off at about {pile('synced', 50):.1f}.",
+    f"climb slowly to {pile('spread_300', 1500):.1f}.",
+    f"100 synced sensors only used {kept['hold/synced', 100]['cap_used_pct']:.0f}% of it.",
+]
+
+missing = [q for q in quotes if q not in README]
+assert not missing, "\n".join(["README doesn't match results/:"] + missing)
+print(f"readme matches the saved results ({len(quotes)} lines)")
