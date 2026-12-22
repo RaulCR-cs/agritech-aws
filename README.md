@@ -48,7 +48,7 @@ A real farm has lots of sensors, each sending a reading every 5 minutes. On pape
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/fleet-dark.png">
-  <img alt="Line chart of readings lost against fleet size for three send times. With every sensor sending at :00, 4.3% are lost at 25 sensors, 64.4% at 100 and 97.5% at 1,500. Spread over 30 s, nothing is lost up to 100 sensors, then 16.9% at 200 and 87.8% at 1,500. Spread over 5 minutes, nothing is lost up to 1,200 sensors and 2.5% at 1,500." src="assets/fleet.png">
+  <img alt="Line chart of readings lost against fleet size for three send times. With every sensor sending at :00, 4.3% are lost at 25 sensors, 64.4% at 100 and 97.5% at 1,500. Spread over 30 s, nothing is lost up to 100 sensors, then 16.9% at 200 and 87.8% at 1,500. Spread over 5 minutes, nothing is lost up to 800 sensors, then 0.02% at 1,200 and 2.5% at 1,500." src="assets/fleet.png">
 </picture>
 
 | Sensors | All at :00, lost | Spread over 30 s, lost | Spread over 5 min, lost |
@@ -61,9 +61,9 @@ A real farm has lots of sensors, each sending a reading every 5 minutes. On pape
 | 1,200 | 96.8% | 84.9% | 0.02% |
 | 1,500 | 97.5% | 87.8% | 2.5% |
 
-All at :00, it starts losing readings at just 25 sensors and loses most of them by 100. A sensor gives up after about 6 seconds of retrying, and only about 40 requests get through in 6 seconds. Spread over 5 minutes, nothing's lost up to 1,200 sensors.
+All at :00, it starts losing readings at just 25 sensors and loses most of them by 100. A sensor gives up after about 6 seconds of retrying, and only about 40 requests get through in 6 seconds. Spread over 5 minutes, 1,200 sensors only lost 7 readings out of 36,000.
 
-So now each sensor picks its own second to send at from its id (`report_offset()` in `sensor_sim.py`), and the fleet spreads itself out.
+So in live mode (`sensor_sim.py --live 12 --endpoint <url>`) each sensor picks its own second to send at from its id, and the fleet spreads itself out.
 
 I also ran real sensors against the local API to check the sim. 100 at :00 lost about 58% for real against 64.4% simulated, and 200 over 30 s lost about 16.7% against 16.9%, so the sim's about right.
 
@@ -88,11 +88,11 @@ In the fleet test a reading was gone once its retries ran out. The obvious fix i
 | 200 over 30 s | 17.0% lost | 87.4% | 12.7% | 4 s |
 | 1,500 over 5 min | 3.1% lost | 97.4% | 2.6% | 0 s |
 
-It helps a small synced fleet. At 50 sensors the pile levels off after about an hour and nothing's lost. At 100 it just keeps growing.
+It helps a small synced fleet. At 50 sensors the pile levels off after about an hour and nothing's lost. At 100 it was still growing when the two hours ran out.
 
 The API's barely being used though. 100 synced sensors only used 4% of it. They all pile in at :00, give up within seconds, and then nobody sends anything until the next :00.
 
-At 1,500 spread out sensors there's no spare room left, so the pile grows slowly forever. Keeping readings only works when the fleet's under the limit, and spreading them out is what gets it there.
+At 1,500 spread out sensors there's no spare room left, and the pile was still growing slowly after two hours. Each sensor keeps at most 288 readings (a day's worth) and then drops the oldest, but no pile got that big in this test. Keeping readings only works when the fleet's under the limit, and spreading them out is what gets it there.
 
 ```
 python -m experiments.backlog_experiment    # about 3 minutes

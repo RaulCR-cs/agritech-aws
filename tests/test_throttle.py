@@ -37,4 +37,39 @@ assert sensor_sim.send(r, "u", retries=5, poster=poster(400), sleep=waits.append
 assert sensor_sim.send(r, "u", retries=2, poster=poster(429, 429, 429), sleep=lambda s: None) == (429, 3)
 # network errors (status 0) get retried
 assert sensor_sim.send(r, "u", retries=2, poster=poster(0, 200), sleep=lambda s: None) == (200, 2)
-print("throttle tests passed: 9 checks")
+
+# --rate covers retries too: first tries 429, second tries land, never two requests closer than 0.25 s
+now, sent = [0.0], []
+
+
+def fake_sleep(s):
+    now[0] += max(s, 0)
+
+
+def flaky(endpoint, reading):
+    sent.append(now[0])
+    return 429 if len(sent) % 2 else 200
+
+
+st = sensor_sim.run("u", 2, retries=5, rate=4, poster=flaky, clock=lambda: now[0], sleep=fake_sleep)
+assert (st["delivered"], st["attempts"]) == (6, 12), st
+assert all(b - a >= 0.25 - 1e-9 for a, b in zip(sent, sent[1:])), sent
+
+# live mode: every sensor sends once a period, on its own second
+now, got = [1000.0], []
+
+
+def ok(endpoint, reading):
+    got.append((reading["sensor_id"], now[0], reading["ts"]))
+    return 200
+
+
+st = sensor_sim.run_live("u", 2, poster=ok, clock=lambda: now[0], sleep=fake_sleep)
+assert st["delivered"] == 6 and len(got) == 6, st
+for sensor in sensor_sim.SENSORS:
+    times = [t for s, t, _ in got if s == sensor]
+    assert len(times) == 2 and abs(times[1] - times[0] - 300) < 1e-6
+    assert abs(times[0] % 300 - sensor_sim.report_offset(sensor)) < 1e-6
+assert all(ts == int(t) for _, t, ts in got)
+assert min(t for _, t, _ in got) >= 1000
+print("throttle tests passed: 16 checks")

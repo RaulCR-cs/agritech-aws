@@ -3,9 +3,11 @@ phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
 
   python sensor_sim.py --readings 200
   python sensor_sim.py --readings 100 --endpoint http://127.0.0.1:8600/readings --rate 4.5
+  python sensor_sim.py --live 12 --endpoint http://127.0.0.1:8600/readings
 
-it back-fills history, so it sends as fast as it can unless you set --rate. the deployed API allows
-5 requests a second, so a 429 gets retried with a growing random wait.
+--readings back-fills history, so it sends as fast as it can unless you set --rate. --live acts
+like real sensors: each one sends a reading every 5 minutes, on its own second. the deployed API
+allows 5 requests a second, so a 429 gets retried with a growing random wait.
 """
 import argparse, hashlib, json, math, random, sqlite3, time, urllib.error, urllib.request
 
@@ -66,20 +68,53 @@ def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.slee
         sleep(backoff(attempt, base, cap))
 
 
-def run(endpoint, readings, retries=5, rate=None, log=None):
+def paced(poster, rate, clock=time.perf_counter, sleep=time.sleep):
+    """wrap poster so requests go out at most `rate` a second, retries included"""
+    due = [clock()]
+
+    def wait_then_post(endpoint, r):
+        if clock() < due[0]:
+            sleep(due[0] - clock())
+        due[0] = max(due[0], clock()) + 1 / rate
+        return poster(endpoint, r)
+
+    return wait_then_post
+
+
+def count(stats, status, attempts):
+    stats["sent"] += 1
+    stats["attempts"] += attempts
+    stats["delivered" if status == 200 else "lost"] += 1
+
+
+def run(endpoint, readings, retries=5, rate=None, log=None, poster=post, clock=time.perf_counter, sleep=time.sleep):
     """send readings x 3 sensors to endpoint, return a summary dict"""
-    t0, gap, start = int(time.time()) - readings * 300, (1 / rate if rate else 0), time.perf_counter()
+    t0, start = int(time.time()) - readings * 300, clock()
+    if rate:
+        poster = paced(poster, rate, clock, sleep)
     stats = {"sent": 0, "delivered": 0, "lost": 0, "attempts": 0}
     for i in range(readings):
         for s in SENSORS:
-            due = start + stats["sent"] * gap
-            if gap and time.perf_counter() < due:
-                time.sleep(due - time.perf_counter())
-            status, n = send(reading(s, t0 + i * 300), endpoint, retries, log=log)  # one reading per 5 minutes
-            stats["sent"] += 1
-            stats["attempts"] += n
-            stats["delivered" if status == 200 else "lost"] += 1
-    stats["seconds"] = round(time.perf_counter() - start, 2)
+            r = reading(s, t0 + i * 300)  # one reading per 5 minutes
+            count(stats, *send(r, endpoint, retries, poster=poster, sleep=sleep, log=log))
+    stats["seconds"] = round(clock() - start, 2)
+    return stats
+
+
+def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.time, sleep=time.sleep):
+    """send like real sensors: one reading each per period, on the second report_offset gives them"""
+    start = clock()
+    stats = {"sent": 0, "delivered": 0, "lost": 0, "attempts": 0}
+    slots = []
+    for s in SENSORS:
+        first = start - start % period + report_offset(s, period)
+        if first < start:
+            first += period
+        slots += [(first + k * period, s) for k in range(rounds)]
+    for due, s in sorted(slots):
+        sleep(max(0, due - clock()))
+        count(stats, *send(reading(s, int(due)), endpoint, retries, poster=poster, sleep=sleep))
+    stats["seconds"] = round(clock() - start, 2)
     return stats
 
 
@@ -88,9 +123,12 @@ def main():
     ap.add_argument("--endpoint"); ap.add_argument("--sleep", type=float, default=0)
     ap.add_argument("--retries", type=int, default=5, help="retries per reading after a 429 or 5xx")
     ap.add_argument("--rate", type=float, help="max requests a second (the deployed API allows 5)")
+    ap.add_argument("--live", type=int, metavar="ROUNDS", help="act like real sensors for this many 5 minute rounds")
     a = ap.parse_args()
+    if a.live and not a.endpoint:
+        ap.error("--live needs --endpoint")
     if a.endpoint:
-        st = run(a.endpoint, a.readings, a.retries, a.rate)
+        st = run_live(a.endpoint, a.live, a.retries) if a.live else run(a.endpoint, a.readings, a.retries, a.rate)
         print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, "
               f"{st['attempts']} requests in {st['seconds']} s")
         return
