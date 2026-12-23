@@ -3,22 +3,28 @@
   python -m experiments.backlog_experiment
   python chart_backlog.py
 
-one line per fleet: how many readings each sensor is still sitting on after every 5 min round,
-over two hours. same look as chart_fleet.py
+how many readings each sensor is still sitting on after every 5 min round, over two hours,
+sending one reading per request vs up to 25. same look as chart_fleet.py
 """
 import json
 import pathlib
+from decimal import ROUND_HALF_UP, Decimal
 
 from chart_fleet import FONT, THEMES, text
 
 # (result key, fleet, colour key, dash, label)
 LINES = [
-    ("hold/synced", 200, "synced", "", "200 sensors at :00"),
-    ("hold/synced", 100, "synced", ' stroke-dasharray="6 4"', "100 sensors at :00"),
-    ("hold/synced", 50, "synced", ' stroke-dasharray="1.5 3.5"', "50 sensors at :00"),
-    ("hold/spread_300", 1500, "spread_300", "", "1,500 spread over 5 min"),
+    ("hold/synced", 200, "synced", "", "200, one at a time"),
+    ("hold/synced", 100, "synced", ' stroke-dasharray="6 4"', "100, one at a time"),
+    ("batch/synced", 200, "spread_300", "", "200, batched"),
+    ("batch/synced", 100, "spread_300", ' stroke-dasharray="6 4"', "100, batched"),
 ]
 W, LEFT, RIGHT, TOP, PLOT_H = 640, 52, 450, 96, 250
+
+
+def one(x):
+    """one decimal place, halves going up like the README"""
+    return str(Decimal(str(x)).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
 
 def svg(d, t):
@@ -30,9 +36,9 @@ def svg(d, t):
     x = lambda m: LEFT + m / minutes[-1] * (RIGHT - LEFT)
     y = lambda v: TOP + (top - v) / top * PLOT_H
     bottom = TOP + PLOT_H
-    out = [text(16, 26, "Kept readings pile up once 100 sensors send at :00", t, 15, "ink", weight=600),
-           text(16, 46, f"Each sensor keeps what the API refused and sends it again next round, oldest first. "
-                        f"API capped at {d['cap_rate']:g} a second.", t),
+    out = [text(16, 26, "Sending held readings together shrinks the pile", t, 15, "ink", weight=600),
+           text(16, 46, f"Every sensor sends at :00 and the API takes {d['cap_rate']:g} requests a second. "
+                        f"Batched means up to {d['batch']} readings in one request.", t),
            text(16, 63, f"Readings each sensor is still holding after every {period // 60} minute round, "
                         f"average of {d['seeds']} simulated runs.", t),
            f'<rect x="{LEFT}" y="{TOP}" width="{RIGHT - LEFT}" height="{PLOT_H}" fill="{t["panel"]}" rx="3"/>']
@@ -58,14 +64,16 @@ def svg(d, t):
         r = rows[(key, n)]
         out.append(f'<line x1="{RIGHT + 6}" x2="{RIGHT + 20}" y1="{ly - 4:.1f}" y2="{ly - 4:.1f}" stroke="{t[colour]}" stroke-width="2.25"{dash}/>')
         out.append(text(RIGHT + 25, ly, label, t, 11.5, "ink", weight=600))
-        out.append(text(RIGHT + 25, ly + 14, f"{last:.1f} held, {r['cap_used_pct']:g}% of cap used", t, 11))
-    r100 = rows[("hold/synced", 100)]
+        out.append(text(RIGHT + 25, ly + 14, f"{last:.1f} held, {one(r['held_at_end_pct'])}% unsent", t, 11))
+    old, new = rows[("hold/synced", 100)], rows[("batch/synced", 100)]
     fy = bottom + 62
-    out.append(text(16, fy, f"After two hours, 100 sensors at :00 still hold {r100['held_at_end_pct']:.1f}% of their readings. "
-                            f"The API used {r100['cap_used_pct']:g}% of its cap:", t, 11))
-    out.append(text(16, fy + 16, "it refuses the wave at :00, the sensors give up within seconds, and then nobody sends "
-                                 "until the next round.", t, 11))
-    out.append(text(16, fy + 32, "Spread over 5 minutes, nothing piles up for fleets of up to 1,200 sensors. Source: results/backlog.json.", t, 11))
+    out.append(text(16, fy, f"After two hours 100 batched sensors still hold {one(new['held_at_end_pct'])}% of their readings, "
+                            f"down from {one(old['held_at_end_pct'])}%.", t, 11))
+    out.append(text(16, fy + 16, f"The API used only {new['cap_used_pct']:g}% of its cap, because it still refuses "
+                                 "most of the rush at :00.", t, 11))
+    spread = rows[("batch/spread_300", 1500)]
+    out.append(text(16, fy + 32, f"Spreading sends over 5 minutes works better: 1,500 batched sensors end with "
+                                 f"{one(spread['held_at_end_pct'])}% unsent. Source: results/backlog.json.", t, 11))
     h = fy + 46
     return "\n".join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" {FONT}>',
                       f'<rect width="{W}" height="{h}" fill="{t["surface"]}"/>', *out, "</svg>"])

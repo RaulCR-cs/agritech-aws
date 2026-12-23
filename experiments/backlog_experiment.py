@@ -1,10 +1,11 @@
 """backlog test: if sensors hold on to readings the API refused and resend them next round,
 does a synced fleet catch up or does the pile keep growing?
 
-every sensor runs ROUNDS rounds in a row, sending oldest first. two policies:
+every sensor runs ROUNDS rounds in a row, sending oldest first. three policies:
 
-  drop   a reading that runs out of retries gets thrown away (what the simulator does now)
+  drop   a reading that runs out of retries gets thrown away
   hold   it stays queued, up to HOLD_MAX readings, then the oldest gets dropped
+  batch  same as hold, but one request carries up to 25 queued readings (what the simulator does now)
 
   python -m experiments.backlog_experiment
   python chart_backlog.py
@@ -21,7 +22,7 @@ FLEETS = [25, 50, 100, 200, 400, 800, 1200, 1500]
 SEEDS = 10
 
 
-def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS):
+def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS, batch=1):
     """run `rounds` rounds back to back, returns totals and per round counts"""
     rng, now = random.Random(seed), [0.0]
     bucket = TokenBucket(rate, burst, clock=lambda: now[0])
@@ -31,7 +32,7 @@ def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS):
     for i, off in enumerate(offsets(schedule, n)):
         for k in range(rounds):
             heapq.heappush(events, (k * PERIOD + off, seq, "new", i, 0)); seq += 1
-    delivered, dropped, requests, delays = 0, 0, 0, []
+    delivered, dropped, requests, accepted, delays = 0, 0, 0, 0, []
     per_round = [{"requests": 0, "delivered": 0, "dropped": 0} for _ in range(rounds)]
     held_at_round_end, next_mark = [], PERIOD
 
@@ -55,9 +56,11 @@ def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS):
                 push(t, "send", s, 0)
             continue
         requests += 1; per_round[rnd]["requests"] += 1
-        if bucket.take():
-            delays.append(t - queues[s].popleft())
-            delivered += 1; per_round[rnd]["delivered"] += 1
+        if bucket.take():                  # one token a request, however many readings are in it
+            accepted += 1
+            for _ in range(min(batch, len(queues[s]))):
+                delays.append(t - queues[s].popleft())
+                delivered += 1; per_round[rnd]["delivered"] += 1
             if queues[s]:
                 push(t, "send", s, 0)      # next held reading straight away
             else:
@@ -71,7 +74,7 @@ def simulate(schedule, n, seed, rate, burst, hold=True, rounds=ROUNDS):
     while len(held_at_round_end) < rounds:
         held_at_round_end.append(sum(len(q) for q in queues))
     return {"delivered": delivered, "dropped": dropped, "held_at_end": sum(len(q) for q in queues),
-            "requests": requests, "delays": delays, "per_round": per_round, "held": held_at_round_end}
+            "requests": requests, "accepted": accepted, "delays": delays, "per_round": per_round, "held": held_at_round_end}
 
 
 def summarise(runs, n, rate, rounds=ROUNDS):
@@ -84,7 +87,7 @@ def summarise(runs, n, rate, rounds=ROUNDS):
             "dropped_pct": round(100 * sum(r["dropped"] for r in runs) / readings, 2),
             "held_at_end_pct": round(100 * sum(r["held_at_end"] for r in runs) / readings, 2),
             "requests_per_delivered": round(sum(r["requests"] for r in runs) / max(1, sum(r["delivered"] for r in runs)), 2),
-            "cap_used_pct": round(100 * sum(r["delivered"] for r in runs) / (len(runs) * rounds * rate * PERIOD), 1),
+            "cap_used_pct": round(100 * sum(r["accepted"] for r in runs) / (len(runs) * rounds * rate * PERIOD), 1),
             "delay_p50": pct(0.5), "delay_p95": pct(0.95), "delay_max": pct(1.0),
             "held_by_round": [avg("held", k) for k in range(rounds)],
             "requests_by_round": [round(sum(r["per_round"][k]["requests"] for r in runs) / len(runs), 1) for k in range(rounds)],
@@ -94,16 +97,17 @@ def summarise(runs, n, rate, rounds=ROUNDS):
 def main():
     rate, burst = limits_from_template()
     out = {"date": time.strftime("%Y-%m-%d"), "cap_rate": rate, "cap_burst": burst, "period_s": PERIOD,
-           "rounds": ROUNDS, "hold_max": HOLD_MAX, "retries": RETRIES, "backoff_base_s": BASE,
+           "rounds": ROUNDS, "hold_max": HOLD_MAX, "batch": sensor_sim.BATCH, "retries": RETRIES, "backoff_base_s": BASE,
            "backoff_cap_s": CAP, "seeds": SEEDS, "results": {}}
-    for policy in ("drop", "hold"):
+    for policy in ("drop", "hold", "batch"):
         for name in SCHEDULES:
             rows = []
             for n in FLEETS:
-                runs = [simulate(name, n, seed, rate, burst, hold=policy == "hold") for seed in range(SEEDS)]
+                size = sensor_sim.BATCH if policy == "batch" else 1
+                runs = [simulate(name, n, seed, rate, burst, hold=policy != "drop", batch=size) for seed in range(SEEDS)]
                 rows.append(summarise(runs, n, rate))
                 r = rows[-1]
-                print(f"{policy:4} {name:10} {n:5} sensors  delivered {r['delivered_pct']:6.2f}%  dropped {r['dropped_pct']:5.2f}%  "
+                print(f"{policy:5} {name:10} {n:5} sensors  delivered {r['delivered_pct']:6.2f}%  dropped {r['dropped_pct']:5.2f}%  "
                       f"held at end {r['held_at_end_pct']:5.2f}%  cap used {r['cap_used_pct']:5.1f}%  {r['requests_per_delivered']:5.2f} req/delivered  "
                       f"delay p50 {r['delay_p50']} s p95 {r['delay_p95']} s max {r['delay_max']} s")
             out["results"][f"{policy}/{name}"] = rows

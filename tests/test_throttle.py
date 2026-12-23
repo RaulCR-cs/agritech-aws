@@ -59,8 +59,8 @@ assert all(b - a >= 0.25 - 1e-9 for a, b in zip(sent, sent[1:])), sent
 now, got = [1000.0], []
 
 
-def ok(endpoint, reading):
-    got.append((reading["sensor_id"], now[0], reading["ts"]))
+def ok(endpoint, readings):
+    got.extend((x["sensor_id"], now[0], x["ts"]) for x in readings)
     return 200
 
 
@@ -72,4 +72,33 @@ for sensor in sensor_sim.SENSORS:
     assert abs(times[0] % 300 - sensor_sim.report_offset(sensor)) < 1e-6
 assert all(ts == int(t) for _, t, ts in got)
 assert min(t for _, t, _ in got) >= 1000
-print("throttle tests passed: 16 checks")
+
+
+def live(rounds, answer, **kw):
+    """run_live on a fake clock. answer(call number) gives the status, calls keeps each request's size"""
+    now[0], calls = 1000.0, []
+
+    def poster(endpoint, readings):
+        calls.append(len(readings))
+        return answer(len(calls))
+
+    st = sensor_sim.run_live("u", rounds, retries=0, poster=poster, clock=lambda: now[0], sleep=fake_sleep, **kw)
+    return st, calls
+
+
+# a refused reading is kept and goes out with the next one
+st, calls = live(2, lambda n: 429 if n == 1 else 200)
+assert sorted(calls) == [1, 1, 1, 1, 1, 2] and (st["delivered"], st["lost"], st["held"], st["attempts"]) == (6, 0, 0, 6), (st, calls)
+# nothing gets through: all of it is still held at the end
+st, calls = live(3, lambda n: 429)
+assert (st["sent"], st["delivered"], st["lost"], st["held"]) == (9, 0, 0, 9) and max(calls) == 3, (st, calls)
+# back after 30 rounds: never more than 25 in a request, and the rest follows straight away
+st, calls = live(31, lambda n: 429 if n <= 90 else 200)
+assert max(calls) == 25 and calls[90:] == [25, 6] * 3 and (st["delivered"], st["held"]) == (93, 0), (st, calls[90:])
+# a full queue drops its oldest
+st, calls = live(4, lambda n: 429, hold_max=2)
+assert (st["held"], st["lost"]) == (6, 6), st
+# a 400 means the readings are bad, so they aren't sent again
+st, calls = live(2, lambda n: 400)
+assert calls == [1] * 6 and (st["lost"], st["held"]) == (6, 0), (st, calls)
+print("throttle tests passed: 21 checks")

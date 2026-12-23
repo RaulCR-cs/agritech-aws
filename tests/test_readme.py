@@ -49,21 +49,27 @@ for c in fleet["check"]:
         quotes.append(f"200 over 30 s lost about {real:.1f}% against {c['sim_lost_pct']:.1f}%")
 for label, s, n in (("50 at :00", "synced", 50), ("100 at :00", "synced", 100), ("200 at :00", "synced", 200),
                     ("200 over 30 s", "spread_30", 200), ("1,500 over 5 min", "spread_300", 1500)):
-    drop, hold = kept[f"drop/{s}", n], kept[f"hold/{s}", n]
-    quotes.append(f"| {label} | {one(drop['dropped_pct'])}% lost | {one(hold['delivered_pct'])}% | "
-                  f"{one(hold['held_at_end_pct'])}% | {wait(hold['delay_p50'])} |")
+    drop, hold, batch = (kept[f"{policy}/{s}", n] for policy in ("drop", "hold", "batch"))
+    quotes.append(f"| {label} | {one(drop['dropped_pct'])}% | {one(hold['held_at_end_pct'])}% | "
+                  f"{one(batch['held_at_end_pct'])}% | {wait(batch['delay_p50'])} |")
 
 
-def pile(s, n):
+def pile(key, n):
     """readings each sensor still holds after the last round"""
-    return kept[f"hold/{s}", n]["held_by_round"][-1] / n
+    return kept[key, n]["held_by_round"][-1] / n
+
+
+def left(key, n):
+    return f"{one(kept[key, n]['held_at_end_pct'])}%"
 
 
 quotes += [
-    f"200 sensors at :00 climb to {pile('synced', 200):.1f} each and 100 sensors at :00 climb to {pile('synced', 100):.1f}",
-    f"50 sensors at :00 level off at about {pile('synced', 50):.1f}.",
-    f"climb slowly to {pile('spread_300', 1500):.1f}.",
-    f"100 synced sensors only used {kept['hold/synced', 100]['cap_used_pct']:.0f}% of it.",
+    f"200 sensors climb to {pile('hold/synced', 200):.1f} each and 100 sensors climb to {pile('hold/synced', 100):.1f}",
+    f"200 sensors climb to {pile('batch/synced', 200):.1f} and are still creeping up",
+    f"100 sensors level off at about {pile('batch/synced', 100):.1f}.",
+    f"100 sensors at :00 go from {left('hold/synced', 100)} unsent to {left('batch/synced', 100)}",
+    f"only used {kept['batch/synced', 100]['cap_used_pct']:g}% of the cap",
+    f"1,500 batched sensors spread over 5 minutes end with {left('batch/spread_300', 1500)} unsent.",
 ]
 
 missing = [q for q in quotes if q not in README]

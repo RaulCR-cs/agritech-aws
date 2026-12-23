@@ -21,4 +21,11 @@ assert held[-1] > 3 * held[0] > 0, held
 assert simulate("spread_300", 100, 3, 5.0, 10, hold=True, rounds=8)["held"] == [0] * 8
 # same seed, same result
 assert simulate("synced", 60, 4, 5.0, 10, rounds=4) == simulate("synced", 60, 4, 5.0, 10, rounds=4)
-print("backlog tests passed: 7 checks")
+# 25 readings a request: one token can clear a sensor's whole pile
+one = simulate("synced", 100, 3, 5.0, 10, hold=True, rounds=8)
+many = simulate("synced", 100, 3, 5.0, 10, hold=True, rounds=8, batch=25)
+assert many["delivered"] + many["dropped"] + many["held_at_end"] == 800
+assert many["delivered"] > one["delivered"] and many["held_at_end"] < one["held_at_end"]
+assert many["accepted"] < many["delivered"] <= 25 * many["accepted"], many["accepted"]
+assert one["accepted"] == one["delivered"]
+print("backlog tests passed: 11 checks")

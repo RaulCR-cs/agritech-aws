@@ -10,7 +10,7 @@ use 127.0.0.1 not localhost. on windows localhost tries IPv6 first and adds ~2 s
 --throttle turns on the same request cap as template.yaml (extra requests get a 429).
 optional args: python local_api.py [port] [db_path] [--throttle]
 """
-import argparse, json, os, sqlite3, sys
+import argparse, contextlib, json, os, sqlite3, sys, types
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lambda"))
 import lambda_function as lf
@@ -18,16 +18,30 @@ from throttle import TokenBucket, limits_from_template
 
 
 class SqliteTable:
-    """same put_item call as a DynamoDB Table, same key too: (sensor_id, ts) overwrites"""
+    """same put_item and batch_writer calls as a DynamoDB Table, same key too: (sensor_id, ts) overwrites"""
     def __init__(self, path="local_cloud.db"):
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS readings (sensor_id TEXT, ts INTEGER, temp_c REAL,"
                         " humidity REAL, soil_moisture REAL, PRIMARY KEY (sensor_id, ts))")
 
     def put_item(self, Item):
+        self._insert(Item)
+        self.db.commit()
+
+    @contextlib.contextmanager
+    def batch_writer(self, overwrite_by_pkeys=None):
+        """collects the puts and writes them when the block ends"""
+        items = []
+        yield types.SimpleNamespace(put_item=lambda Item: items.append(Item))
+        if not overwrite_by_pkeys and len({(i["sensor_id"], i["ts"]) for i in items}) < len(items):
+            raise ValueError("same key twice in one batch")  # DynamoDB refuses this too
+        for item in items:
+            self._insert(item)
+        self.db.commit()
+
+    def _insert(self, Item):
         self.db.execute("INSERT OR REPLACE INTO readings VALUES (:sensor_id,:ts,:temp_c,:humidity,:soil_moisture)",
                         {k: (float(v) if k not in ("sensor_id", "ts") else v) for k, v in Item.items()})
-        self.db.commit()
 
 
 class Handler(BaseHTTPRequestHandler):

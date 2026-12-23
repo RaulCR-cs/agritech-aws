@@ -73,35 +73,35 @@ python chart_fleet.py
 ```
 
 ## What if sensors keep the readings the API refused?
-In the fleet test a reading was gone once its retries ran out. The obvious fix is to keep it and send it again next round, so `experiments/backlog_experiment.py` runs two hours of that.
+In the fleet test a reading was gone once its retries ran out. Now a sensor keeps it and tries again next round. The API also takes up to 25 readings in one request, so everything a sensor is holding can go at once. `experiments/backlog_experiment.py` runs two hours of this, sending one reading per request and then batched.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/backlog-dark.png">
-  <img alt="Line chart of readings each sensor is still holding over two hours. 200 sensors at :00 climb to 15.7 each and 100 sensors at :00 climb to 9.4, both still rising. 50 sensors at :00 level off at about 2.1. 1,500 sensors spread over 5 minutes climb slowly to 0.6." src="assets/backlog.png">
+  <img alt="Line chart of readings each sensor is still holding over two hours, with every sensor sending at :00. Sending one at a time, 200 sensors climb to 15.7 each and 100 sensors climb to 9.4, both still rising. Batched, 200 sensors climb to 5.6 and are still creeping up, and 100 sensors level off at about 2.2." src="assets/backlog.png">
 </picture>
 
-| Fleet | Throw away (today) | Keep: sent within 2 hours | Keep: still waiting at the end | Keep: typical wait |
+| Fleet | Throw away: lost | Keep, one at a time: unsent after 2 hours | Keep, batched: unsent after 2 hours | Batched: typical wait |
 |---|---|---|---|---|
-| 50 at :00 | 33.4% lost | 91.2% | 8.8% | 5 min |
-| 100 at :00 | 64.5% lost | 60.7% | 39.3% | 15 min |
-| 200 at :00 | 81.7% lost | 34.8% | 65.3% | 20 min |
-| 200 over 30 s | 17.0% lost | 87.4% | 12.7% | 4 s |
-| 1,500 over 5 min | 3.1% lost | 97.4% | 2.6% | 0 s |
+| 50 at :00 | 33.4% | 8.8% | 2.6% | 3 s |
+| 100 at :00 | 64.5% | 39.3% | 9.3% | 5 min |
+| 200 at :00 | 81.7% | 65.3% | 23.5% | 10 min |
+| 200 over 30 s | 17.0% | 12.7% | 1.0% | 0 s |
+| 1,500 over 5 min | 3.1% | 2.6% | 0.2% | 0 s |
 
-It helps a small synced fleet. At 50 sensors the pile levels off after about an hour and nothing's lost. At 100 it was still growing when the two hours ran out.
+Batching helps every fleet in the table. 100 sensors at :00 go from 39.3% unsent to 9.3%, and their pile stops growing.
 
-The API's barely being used though. 100 synced sensors only used 4% of it. They all pile in at :00, give up within seconds, and then nobody sends anything until the next :00.
+It doesn't fix the rush at :00 though. Those 100 sensors only used 2.4% of the cap, because the API still refuses most of them and they give up within seconds. Spreading the sends out still matters most: 1,500 batched sensors spread over 5 minutes end with 0.2% unsent.
 
-At 1,500 spread out sensors there's no spare room left, and the pile was still growing slowly after two hours. Each sensor keeps at most 288 readings (a day's worth) and then drops the oldest, but no pile got that big in this test. Keeping readings only works when the fleet's under the limit, and spreading them out is what gets it there.
+Each sensor keeps at most 288 readings (a day's worth) and then drops the oldest, but no pile got that big in this test.
 
 ```
-python -m experiments.backlog_experiment    # about 3 minutes
+python -m experiments.backlog_experiment    # about 2 minutes
 python chart_backlog.py
 ```
 
 ## Phase 2: AWS
 1. Before anything else, go to AWS Billing > Budgets and create a $0 budget alert to your email.
-2. Install the AWS SAM CLI and run `sam deploy --guided` in this folder. `template.yaml` creates the DynamoDB table `farm-readings`, the Lambda (write access to that one table only) and an HTTP API with POST /readings, capped at 5 requests a second.
+2. Install the AWS SAM CLI and run `sam deploy --guided` in this folder. `template.yaml` creates the DynamoDB table `farm-readings`, the Lambda (write access to that one table only) and an HTTP API with POST /readings, capped at 5 requests a second. A request is one reading or a list of up to 25.
 3. `python sensor_sim.py --endpoint <ReadingsUrl from the deploy output>`
 4. Take a screenshot, then run `sam delete` to remove everything.
 
@@ -122,7 +122,7 @@ assets/          banner, dashboard screenshots and charts
 The `lambda_function.py` in the root is an old stub and isn't used.
 
 ## Next steps
-- [ ] Send a sensor's held readings in one request
+- [x] Send a sensor's held readings in one request
 - [ ] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
 - [ ] Budget alert set
 - [ ] Phase 2 deployed

@@ -6,13 +6,16 @@ phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
   python sensor_sim.py --live 12 --endpoint http://127.0.0.1:8600/readings
 
 --readings back-fills history, so it sends as fast as it can unless you set --rate. --live acts
-like real sensors: each one sends a reading every 5 minutes, on its own second. the deployed API
-allows 5 requests a second, so a 429 gets retried with a growing random wait.
+like real sensors: each one sends a reading every 5 minutes, on its own second, and keeps any the
+API refuses to send with the next one. the deployed API allows 5 requests a second, so a 429 gets
+retried with a growing random wait.
 """
-import argparse, hashlib, json, math, random, sqlite3, time, urllib.error, urllib.request
+import argparse, collections, hashlib, itertools, json, math, random, sqlite3, time, urllib.error, urllib.request
 
 STATE = {}
 SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
+BATCH = 25       # most readings in one request, the Lambda's limit
+HOLD_MAX = 288   # a day of readings per sensor
 
 
 def reading(sensor_id, t):
@@ -28,7 +31,7 @@ def reading(sensor_id, t):
 
 
 def post(endpoint, r):
-    """POST one reading and return the HTTP status (network errors count as 0)"""
+    """POST a reading, or a list of them, and return the HTTP status (network errors count as 0)"""
     req = urllib.request.Request(endpoint, data=json.dumps(r).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
@@ -54,7 +57,7 @@ def report_offset(sensor_id, period=300):
 
 
 def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.sleep, log=None):
-    """send one reading, retrying 429s, 5xx and network errors with a growing random wait.
+    """send one request, retrying 429s, 5xx and network errors with a growing random wait.
 
     returns (final status, attempts). a 400 never gets retried since the reading itself is bad.
     log, if given, gets one (time, status) pair per attempt.
@@ -101,10 +104,15 @@ def run(endpoint, readings, retries=5, rate=None, log=None, poster=post, clock=t
     return stats
 
 
-def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.time, sleep=time.sleep):
-    """send like real sensors: one reading each per period, on the second report_offset gives them"""
+def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.time, sleep=time.sleep,
+             hold_max=HOLD_MAX):
+    """send like real sensors: one reading each per period, on the second report_offset gives them.
+
+    a sensor keeps what the API refuses and sends it next time, oldest first, up to BATCH a request.
+    """
     start = clock()
-    stats = {"sent": 0, "delivered": 0, "lost": 0, "attempts": 0}
+    stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "attempts": 0}
+    held = {s: collections.deque() for s in SENSORS}
     slots = []
     for s in SENSORS:
         first = start - start % period + report_offset(s, period)
@@ -113,7 +121,22 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
         slots += [(first + k * period, s) for k in range(rounds)]
     for due, s in sorted(slots):
         sleep(max(0, due - clock()))
-        count(stats, *send(reading(s, int(due)), endpoint, retries, poster=poster, sleep=sleep))
+        queue = held[s]
+        queue.append(reading(s, int(due)))
+        stats["sent"] += 1
+        if len(queue) > hold_max:
+            queue.popleft()
+            stats["lost"] += 1
+        while queue:
+            batch = list(itertools.islice(queue, BATCH))
+            status, attempts = send(batch, endpoint, retries, poster=poster, sleep=sleep)
+            stats["attempts"] += attempts
+            if status not in (200, 400):   # still refused, try again next round
+                break
+            stats["delivered" if status == 200 else "lost"] += len(batch)
+            for _ in batch:
+                queue.popleft()
+    stats["held"] = sum(len(q) for q in held.values())
     stats["seconds"] = round(clock() - start, 2)
     return stats
 
@@ -129,7 +152,8 @@ def main():
         ap.error("--live needs --endpoint")
     if a.endpoint:
         st = run_live(a.endpoint, a.live, a.retries) if a.live else run(a.endpoint, a.readings, a.retries, a.rate)
-        print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, "
+        holding = f"still holding {st['held']}, " if st.get("held") else ""
+        print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, {holding}"
               f"{st['attempts']} requests in {st['seconds']} s")
         return
     db = sqlite3.connect("farm.db")
