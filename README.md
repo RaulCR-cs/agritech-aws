@@ -65,7 +65,7 @@ All at :00, it starts losing readings at just 25 sensors and loses most of them 
 
 So in live mode (`sensor_sim.py --live 12 --endpoint <url>`) each sensor picks its own second to send at from its id, and the fleet spreads itself out.
 
-I also ran real sensors against the local API to check the sim. 100 at :00 lost about 58% for real against 64.4% simulated, and 200 over 30 s lost about 16.7% against 16.9%, so the sim's about right.
+I also checked the sim with real HTTP requests to the local API, though the sensors are still made up by the script. 100 at :00 lost about 58% for real against 64.4% simulated, and 200 over 30 s lost about 16.7% against 16.9%, so the sim's about right.
 
 ```
 python -m experiments.fleet_experiment    # about 2.5 minutes, most of it the real HTTP check
