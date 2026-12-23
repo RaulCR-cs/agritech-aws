@@ -50,7 +50,7 @@ assert lf.MAX_BATCH == sensor_sim.BATCH == 25
 lf._table = local_api.SqliteTable(":memory:")
 rows = lambda: lf._table.db.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
 batch = [{**good, "ts": i} for i in range(25)]
-assert send(batch) == (200, {"ok": True, "stored": 25, "rejected": []}) and rows() == 25
+assert send(batch) == (200, {"ok": True, "accepted": 25, "stored": 25, "rejected": []}) and rows() == 25
 # 26 readings or none at all get refused and nothing is stored
 for body in (batch + [{**good, "ts": 99}], []):
     code, out = send(body)
@@ -65,4 +65,40 @@ assert code == 400 and [x["index"] for x in out["rejected"]] == [0, 1] and rows(
 # the same reading twice in one list is one row (DynamoDB refuses that unless the writer is told the key)
 code, out = send([{**good, "ts": 200}, {**good, "ts": 200}])
 assert code == 200 and rows() == 28, (code, out)
+# two accepted, one row, and the later reading is the one kept
+code, out = send([{**good, "ts": 300, "temp_c": 10}, {**good, "ts": 300, "temp_c": 11}])
+assert (out["accepted"], out["stored"]) == (2, 1), out
+assert lf._table.db.execute("SELECT temp_c FROM readings WHERE ts = 300").fetchone()[0] == 11
 print("batch tests passed: 7 checks")
+
+# a 200 can still refuse some readings, and those must not count as delivered
+def real_post(endpoint, body):
+    res = lf.lambda_handler({"body": json.dumps(body)}, None)
+    return sensor_sim.reply_from(res["statusCode"], res["body"])
+
+lf._table = local_api.SqliteTable(":memory:")
+made = iter([good, {**good, "humidity": 140}])
+real_reading, sensor_sim.reading = sensor_sim.reading, lambda s, t: next(made)
+sensors, sensor_sim.SENSORS = sensor_sim.SENSORS, ("field-A",)
+now = [0.0]
+def clock(): return now[0]
+def nap(s): now[0] += s
+# the first send is refused outright, so both readings go together on the second round
+tries = iter([429])
+def busy_once(endpoint, body): return next(tries, None) or real_post(endpoint, body)
+st = sensor_sim.run_live("x", 2, retries=0, poster=busy_once, clock=clock, sleep=nap)
+assert (st["delivered"], st["lost"], rows()) == (1, 1, 1), st
+sensor_sim.reading = real_reading
+print("delivery count test passed")
+
+# live mode keeps to --rate, retries included
+sensor_sim.SENSORS = ("a", "b", "c")
+sensor_sim.report_offset = lambda s, period=300: 0
+now[0], sent_at = 0.0, []
+def timed(endpoint, body):
+    sent_at.append(now[0])
+    return 429 if len(sent_at) == 1 else 200
+sensor_sim.run_live("x", 1, poster=timed, clock=clock, sleep=nap, rate=0.5)
+gaps = [b - a for a, b in zip(sent_at, sent_at[1:])]
+assert len(sent_at) == 4 and min(gaps) >= 2 - 1e-9, sent_at
+print("live rate test passed")

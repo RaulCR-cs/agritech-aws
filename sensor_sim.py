@@ -30,12 +30,25 @@ def reading(sensor_id, t):
     return {"sensor_id": sensor_id, "ts": t, "temp_c": round(temp, 2), "humidity": round(hum, 1), "soil_moisture": round(s["soil"], 1)}
 
 
+class Reply(int):
+    """an HTTP status that remembers how many readings in the batch were turned down"""
+    rejected = 0
+
+def reply_from(status, body):
+    out = Reply(status)
+    if status == 200:
+        try:
+            out.rejected = len(json.loads(body).get("rejected", ()))
+        except (ValueError, AttributeError):
+            pass
+    return out
+
 def post(endpoint, r):
     """POST a reading, or a list of them, and return the HTTP status (network errors count as 0)"""
     req = urllib.request.Request(endpoint, data=json.dumps(r).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
-            return res.status
+            return reply_from(res.status, res.read())
     except urllib.error.HTTPError as e:
         return e.code
     except urllib.error.URLError:
@@ -105,12 +118,14 @@ def run(endpoint, readings, retries=5, rate=None, log=None, poster=post, clock=t
 
 
 def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.time, sleep=time.sleep,
-             hold_max=HOLD_MAX):
+             hold_max=HOLD_MAX, rate=None):
     """send like real sensors: one reading each per period, on the second report_offset gives them.
 
     a sensor keeps what the API refuses and sends it next time, oldest first, up to BATCH a request.
     """
     start = clock()
+    if rate:
+        poster = paced(poster, rate, clock, sleep)
     stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "attempts": 0}
     held = {s: collections.deque() for s in SENSORS}
     slots = []
@@ -133,7 +148,9 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
             stats["attempts"] += attempts
             if status not in (200, 400):   # still refused, try again next round
                 break
-            stats["delivered" if status == 200 else "lost"] += len(batch)
+            ok = len(batch) - getattr(status, "rejected", 0) if status == 200 else 0
+            stats["delivered"] += ok
+            stats["lost"] += len(batch) - ok
             for _ in batch:
                 queue.popleft()
     stats["held"] = sum(len(q) for q in held.values())
@@ -151,7 +168,7 @@ def main():
     if a.live and not a.endpoint:
         ap.error("--live needs --endpoint")
     if a.endpoint:
-        st = run_live(a.endpoint, a.live, a.retries) if a.live else run(a.endpoint, a.readings, a.retries, a.rate)
+        st = run_live(a.endpoint, a.live, a.retries, rate=a.rate) if a.live else run(a.endpoint, a.readings, a.retries, a.rate)
         holding = f"still holding {st['held']}, " if st.get("held") else ""
         print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, {holding}"
               f"{st['attempts']} requests in {st['seconds']} s")

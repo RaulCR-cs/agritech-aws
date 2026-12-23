@@ -62,7 +62,8 @@ def store_many(readings):
     with table().batch_writer(overwrite_by_pkeys=["sensor_id", "ts"]) as batch:
         for item in items:
             batch.put_item(Item=item)
-    return reply(200, {"ok": True, "stored": len(items), "rejected": rejected})
+    rows = len({(i["sensor_id"], i["ts"]) for i in items})  # a repeated key overwrites its row
+    return reply(200, {"ok": True, "accepted": len(items), "stored": rows, "rejected": rejected})
 
 
 def lambda_handler(event, context):
