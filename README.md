@@ -122,13 +122,6 @@ assets/          banner, dashboard screenshots and charts
 The `lambda_function.py` in the root is an old stub and isn't used.
 
 ## Next steps
-- [x] Phase 1 running + screenshot
-- [x] Lambda code + local test (lambda/lambda_function.py, tests/test_lambda.py)
-- [x] Phase 2 dry run locally (local_api.py)
-- [x] Deploy template (template.yaml)
-- [x] Request cap tested locally (experiments/throttle_experiment.py)
-- [x] Fleet test: how many sensors the cap carries, synced against spread out (experiments/fleet_experiment.py)
-- [x] Sensors keep refused readings and resend them (experiments/backlog_experiment.py)
 - [ ] Send a sensor's held readings in one request
 - [ ] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
 - [ ] Budget alert set
