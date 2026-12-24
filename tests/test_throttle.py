@@ -1,10 +1,10 @@
-"""local request cap and simulator retry tests (no network, no AWS). run: python tests/test_throttle.py"""
+"""local rate limit and simulator retry tests (no network, no AWS). run: python tests/test_throttle.py"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from throttle import TokenBucket, limits_from_template
 import sensor_sim
 
-# local cap reads the same numbers the deploy uses
+# local limit reads the same numbers the deploy uses
 assert limits_from_template() == (5.0, 10), limits_from_template()
 
 # token bucket on a fake clock: 10 at once, then one every 0.2 s

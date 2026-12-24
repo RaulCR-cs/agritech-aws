@@ -1,4 +1,4 @@
-"""the request cap from template.yaml, rebuilt locally so the dry run acts like the real API.
+"""the rate limit from template.yaml, rebuilt locally so the dry run acts like the real API.
 
 API Gateway throttles with a token bucket: it holds up to `burst` tokens, refills at `rate` a
 second, and every request takes one. empty bucket means a 429.
@@ -12,7 +12,7 @@ TEMPLATE = pathlib.Path(__file__).with_name("template.yaml")
 
 
 def limits_from_template(path=TEMPLATE):
-    """read (rate, burst) straight from template.yaml so the local cap can't drift from the deployed one"""
+    """read (rate, burst) straight from template.yaml so the local limit can't drift from the deployed one"""
     text = pathlib.Path(path).read_text()
     rate = re.search(r"ThrottlingRateLimit:\s*([\d.]+)", text)
     burst = re.search(r"ThrottlingBurstLimit:\s*(\d+)", text)

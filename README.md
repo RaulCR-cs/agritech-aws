@@ -29,7 +29,7 @@ Use 127.0.0.1, not localhost. On Windows localhost adds about 2 seconds to every
 
 On Dec 11 all 300 readings got stored in 7.7 s, and four broken ones (missing fields, humidity 150 and so on) got rejected like they should.
 
-## What happens at the 5 a second cap
+## What happens at 5 requests a second
 The real API is set to 5 requests a second (AWS treats that as a target, so a few extra can get through), and the simulator sends as fast as it can. So I copied that limit locally (`throttle.py`) and sent the same 300 readings four ways (`experiments/throttle_experiment.py`):
 
 | How it sends | Stored | Lost | Requests | Time |
@@ -41,7 +41,7 @@ The real API is set to 5 requests a second (AWS treats that as a target, so a fe
 
 Without retries 94% got refused. Retries saved all of them but took twice the requests. Just sending at 5 a second got everything through in about the same time, so the simulator has a `--rate` option now.
 
-## How many sensors can the cap carry?
+## How many sensors can the API handle?
 A real farm has lots of sensors, each sending a reading every 5 minutes. On paper the limit handles 1,500 of them, but only if they take turns. If their clocks are synced they all send at :00 in the same second.
 
 `experiments/fleet_experiment.py` tries fleets of 10 to 1,500 sensors sending all at :00, spread over 30 seconds, or spread over the full 5 minutes.
@@ -90,7 +90,7 @@ In the fleet test a reading was gone once its retries ran out. Now a sensor keep
 
 Batching helps every fleet in the table. 100 sensors at :00 go from 39.3% unsent to 9.3%, and their pile stops growing.
 
-It doesn't fix the rush at :00 though. Those 100 sensors only used 2.4% of the cap, because the API still refuses most of them and they give up within seconds. Spreading the sends out still matters most: 1,500 batched sensors spread over 5 minutes end with 0.2% unsent.
+It doesn't fix the rush at :00 though. Those 100 sensors only used 2.4% of the limit, because the API still refuses most of them and they give up within seconds. Spreading the sends out still matters most: 1,500 batched sensors spread over 5 minutes end with 0.2% unsent.
 
 Each sensor keeps at most 288 readings (a day's worth) and then drops the oldest, but no pile got that big in this test.
 
@@ -108,10 +108,10 @@ python chart_backlog.py
 ## Project layout
 ```
 lambda/          the Lambda function (the only code that gets deployed)
-template.yaml    AWS SAM template: table, Lambda, API with the request cap
+template.yaml    AWS SAM template: table, Lambda, API with the rate limit
 sensor_sim.py    fake farm sensors, writes to SQLite or sends to the API
 local_api.py     local stand-in for API Gateway, with SQLite as the table
-throttle.py      the API's request cap rebuilt locally
+throttle.py      the API's rate limit rebuilt locally
 experiments/     the rate limit, fleet and backlog tests above
 chart_*.py       draw the charts from results/
 dashboard.py     Streamlit dashboard

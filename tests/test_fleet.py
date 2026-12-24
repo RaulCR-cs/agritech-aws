@@ -22,7 +22,7 @@ assert r["lost"] == 0 and r["requests"] == 10 and max(r["delays"]) == 0
 for sched in ("synced", "spread_30", "spread_300"):
     r = simulate(sched, 300, 1, 5.0, 10)
     assert r["delivered"] + r["lost"] == 300 and len(r["delays"]) == r["delivered"]
-# 100 synced sensors overflow the cap, the same 100 spread over 5 min don't
+# 100 synced sensors go over the limit, the same 100 spread over 5 min don't
 assert simulate("synced", 100, 2, 5.0, 10)["lost"] > 30
 assert simulate("spread_300", 100, 2, 5.0, 10)["lost"] == 0
 # same seed, same result

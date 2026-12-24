@@ -68,7 +68,7 @@ quotes += [
     f"200 sensors climb to {pile('batch/synced', 200):.1f} and are still creeping up",
     f"100 sensors level off at about {pile('batch/synced', 100):.1f}.",
     f"100 sensors at :00 go from {left('hold/synced', 100)} unsent to {left('batch/synced', 100)}",
-    f"only used {kept['batch/synced', 100]['cap_used_pct']:g}% of the cap",
+    f"only used {kept['batch/synced', 100]['cap_used_pct']:g}% of the limit",
     f"1,500 batched sensors spread over 5 minutes end with {left('batch/spread_300', 1500)} unsent.",
 ]
 

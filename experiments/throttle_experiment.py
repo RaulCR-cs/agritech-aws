@@ -1,7 +1,7 @@
-"""throttle rehearsal: what happens when the simulator hits the 5 a second cap in template.yaml
+"""throttle rehearsal: what happens when the simulator hits the 5 a second limit in template.yaml
 
 the dry run pushed 300 readings through in 7.7 s, about 39 a second. the deployed API would refuse
-most of that. this runs the same 300 against local_api.py with the cap on, four ways, and saves
+most of that. this runs the same 300 against local_api.py with the limit on, four ways, and saves
 what got through to results/throttle.json.
 
   python -m experiments.throttle_experiment

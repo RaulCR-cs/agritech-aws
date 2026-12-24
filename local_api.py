@@ -7,7 +7,7 @@ lambda_handler, and lands in a SQLite "table" (local_cloud.db) instead of Dynamo
   python sensor_sim.py --readings 50 --endpoint http://127.0.0.1:8600/readings   # terminal 2
 
 use 127.0.0.1 not localhost. on windows localhost tries IPv6 first and adds ~2 s to every request.
---throttle turns on the same request cap as template.yaml (extra requests get a 429).
+--throttle turns on the same rate limit as template.yaml (extra requests get a 429).
 optional args: python local_api.py [port] [db_path] [--throttle]
 """
 import argparse, contextlib, json, os, sqlite3, sys, types
@@ -75,7 +75,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("port", nargs="?", type=int, default=8600)
     ap.add_argument("db_path", nargs="?", default="local_cloud.db")
-    ap.add_argument("--throttle", action="store_true", help="cap requests like template.yaml does")
+    ap.add_argument("--throttle", action="store_true", help="limit requests like template.yaml does")
     a = ap.parse_args()
     srv = make_server(a.port, a.db_path, a.throttle)
     cap = "%g/s, burst %d" % limits_from_template() if a.throttle else "off"

@@ -1,6 +1,6 @@
-"""fleet test: how many sensors can the 5 a second cap handle, and does it matter when they send?
+"""fleet test: how many sensors can the 5 a second limit handle, and does it matter when they send?
 
-the cap allows 1,500 requests per 5 min on average, but if every sensor's clock hits :00 at once
+the limit allows 1,500 requests per 5 min on average, but if every sensor's clock hits :00 at once
 they all land together. one round for different fleet sizes and three schedules:
 
   synced     everyone sends at the start
@@ -109,7 +109,7 @@ def main():
             print(f"{name:10} {n:5} sensors  lost {r['lost_pct']:5.1f}%  {r['requests_per_reading']:4.2f} req/reading  "
                   f"delay p50 {r['delay_p50']} s, p95 {r['delay_p95']} s")
         out["schedules"][name] = rows
-    print("\ncheck against real HTTP (local_api.py with the cap on):")
+    print("\ncheck against real HTTP (local_api.py with the limit on):")
     for name, n in CHECK:
         sim = summarise([simulate(name, n, seed, rate, burst) for seed in range(SEEDS)], n)
         real = [real_round(name, n) for _ in range(CHECK_REPEATS)]
