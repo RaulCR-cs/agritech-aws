@@ -12,7 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from chart_fleet import FONT, THEMES, text
 
-# (result key, fleet, colour key, dash, label)
+# (result key, fleet, color key, dash, label)
 LINES = [
     ("hold/synced", 200, "synced", "", "200, one at a time"),
     ("hold/synced", 100, "synced", ' stroke-dasharray="6 4"', "100, one at a time"),
