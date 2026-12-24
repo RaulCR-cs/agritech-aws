@@ -7,10 +7,10 @@ phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
 
 --readings back-fills history, so it sends as fast as it can unless you set --rate. --live acts
 like real sensors: each one sends a reading every 5 minutes, on its own second, and keeps any the
-API refuses to send with the next one. the deployed API allows 5 requests a second, so a 429 gets
-retried with a growing random wait.
+API refuses, or gives an unclear answer for, to send with the next one. the deployed API is set to
+5 requests a second, so a 429 gets retried with a growing random wait.
 """
-import argparse, collections, hashlib, itertools, json, math, random, sqlite3, time, urllib.error, urllib.request
+import argparse, collections, hashlib, http.client, itertools, json, math, random, sqlite3, time, urllib.error, urllib.request
 
 STATE = {}
 SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
@@ -34,24 +34,46 @@ class Reply(int):
     """an HTTP status that remembers how many readings in the batch were turned down"""
     rejected = 0
 
-def reply_from(status, body):
+def turned_down(body, sent):
+    """how many readings a 200 reply says it refused, or None if the reply doesn't add up"""
+    try:
+        out = json.loads(body)
+        if out["ok"] is not True:
+            return None
+        if not isinstance(sent, list):
+            return 0
+        bad = out["rejected"]
+        if not isinstance(bad, list):
+            return None
+        at = {x["index"] for x in bad}
+        if len(at) != len(bad) or not all(type(i) is int and 0 <= i < len(sent) for i in at):
+            return None
+        took, rows = out["accepted"], out["stored"]
+        if type(took) is not int or type(rows) is not int or took != len(sent) - len(bad) or not 0 < rows <= took:
+            return None
+        return len(bad)
+    except (ValueError, TypeError, KeyError):
+        return None
+
+def reply_from(status, body, sent):
+    """the reply as a status. a 200 only counts if it says clearly what got stored, otherwise it's 0"""
     out = Reply(status)
     if status == 200:
-        try:
-            out.rejected = len(json.loads(body).get("rejected", ()))
-        except (ValueError, AttributeError):
-            pass
+        refused = turned_down(body, sent)
+        if refused is None:
+            return Reply(0)  # nobody knows, so send it again (the same sensor and time just overwrites)
+        out.rejected = refused
     return out
 
 def post(endpoint, r):
-    """POST a reading, or a list of them, and return the HTTP status (network errors count as 0)"""
+    """POST a reading, or a list of them, and return the HTTP status (0 means we can't tell what happened)"""
     req = urllib.request.Request(endpoint, data=json.dumps(r).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
-            return reply_from(res.status, res.read())
+            return reply_from(res.status, res.read(), r)
     except urllib.error.HTTPError as e:
         return e.code
-    except urllib.error.URLError:
+    except (OSError, http.client.HTTPException):  # no reply, or one that broke off part way
         return 0
 
 
@@ -70,7 +92,7 @@ def report_offset(sensor_id, period=300):
 
 
 def send(r, endpoint, retries=5, base=0.2, cap=5.0, poster=post, sleep=time.sleep, log=None):
-    """send one request, retrying 429s, 5xx and network errors with a growing random wait.
+    """send one request, retrying 429s, 5xx, network errors and unclear replies with a growing random wait.
 
     returns (final status, attempts). a 400 never gets retried since the reading itself is bad.
     log, if given, gets one (time, status) pair per attempt.
@@ -162,7 +184,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--readings", type=int, default=100)
     ap.add_argument("--endpoint"); ap.add_argument("--sleep", type=float, default=0)
     ap.add_argument("--retries", type=int, default=5, help="retries per reading after a 429 or 5xx")
-    ap.add_argument("--rate", type=float, help="max requests a second (the deployed API allows 5)")
+    ap.add_argument("--rate", type=float, help="max requests a second (the deployed API is set to 5)")
     ap.add_argument("--live", type=int, metavar="ROUNDS", help="act like real sensors for this many 5 minute rounds")
     a = ap.parse_args()
     if a.live and not a.endpoint:

@@ -27,10 +27,15 @@ cases = {
     "body is a number": 5,
     "ts is infinite": {**good, "ts": float("inf")},
     "temp is true": {**good, "temp_c": True},
+    "sensor id is null": {**good, "sensor_id": None},
+    "sensor id is blank": {**good, "sensor_id": "  "},
+    "sensor id is a number": {**good, "sensor_id": 7},
+    "ts has a fraction": {**good, "ts": 1.75},
 }
 for name, body in cases.items():
     r = lf.lambda_handler({"body": json.dumps(body)}, None)
     assert r["statusCode"] == 400, (name, r)
+assert len(lf._table.items) == 1, lf._table.items  # none of those got written
 r = lf.lambda_handler({"body": "not json"}, None)
 assert r["statusCode"] == 400, r
 b64 = lf.lambda_handler({"body": base64.b64encode(json.dumps(good).encode()).decode(), "isBase64Encoded": True}, None)
@@ -74,7 +79,7 @@ print("batch tests passed: 7 checks")
 # a 200 can still refuse some readings, and those must not count as delivered
 def real_post(endpoint, body):
     res = lf.lambda_handler({"body": json.dumps(body)}, None)
-    return sensor_sim.reply_from(res["statusCode"], res["body"])
+    return sensor_sim.reply_from(res["statusCode"], res["body"], body)
 
 lf._table = local_api.SqliteTable(":memory:")
 made = iter([good, {**good, "humidity": 140}])

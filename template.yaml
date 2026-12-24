@@ -48,7 +48,7 @@ Resources:
   ReadingsApi:
     Type: AWS::Serverless::HttpApi
     Properties:
-      DefaultRouteSettings:            # caps requests so a leaked URL can't run up usage
+      DefaultRouteSettings:            # slows requests down. AWS treats these as targets, so they don't cap the bill
         ThrottlingBurstLimit: 10
         ThrottlingRateLimit: 5
 

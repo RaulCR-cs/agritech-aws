@@ -28,17 +28,22 @@ def validate(r):
     missing = [k for k in REQUIRED if k not in r]
     if missing:
         raise ValueError(f"missing fields: {', '.join(missing)}")
+    if not isinstance(r["sensor_id"], str) or not r["sensor_id"].strip():
+        raise ValueError("sensor_id must be a name, not empty")
     try:
         if any(isinstance(r[k], bool) for k in ("ts", *RANGES)):
             raise ValueError
         ts = int(r["ts"])
+        whole = ts == float(r["ts"])
         nums = {k: float(r[k]) for k in RANGES}
     except (TypeError, ValueError, OverflowError):
         raise ValueError("ts and readings must be numbers")
+    if not whole:
+        raise ValueError("ts must be a whole number")
     for k, (lo, hi) in RANGES.items():
         if not lo <= nums[k] <= hi:
             raise ValueError(f"{k} out of range")
-    item = {"sensor_id": str(r["sensor_id"]), "ts": ts}
+    item = {"sensor_id": r["sensor_id"], "ts": ts}
     item.update({k: Decimal(str(r[k])) for k in RANGES})
     return item
 
