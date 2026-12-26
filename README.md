@@ -99,6 +99,36 @@ python -m experiments.backlog_experiment    # about 2 minutes
 python chart_backlog.py
 ```
 
+## What if the sensor script restarts?
+The last test kept unsent readings in memory, so a crash or a reboot would lose them. In live mode `sensor_sim.py` now saves each reading to `held.db` before sending it and crosses it off once the API has taken it.
+
+To test that, `experiments/restart_experiment.py` runs the sensors as their own process, takes the internet away for 3 hours, and kills the process three times. The sensors send over real HTTP on a sped up clock.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/restart-dark.png">
+  <img alt="Line chart of readings waiting to be sent over 6 hours, with the internet down from hour 1 to hour 4 and three restarts. Kept in memory, the pile drops to zero at each of the first two restarts, losing 38 and then 53 readings, and 125 of 216 arrive. Saved to a file, it climbs to 108 and all 216 arrive." src="assets/restart.png">
+</picture>
+
+It also kills the script 500 times at random moments while the link drops in and out, then lets it finish. Each version gets the same number of kills, and the ones that write faster get through more readings between them.
+
+| Held readings | Taken | Lost | Sent twice |
+|---|---|---|---|
+| In memory | 4,144 | 1,300 | 0 |
+| File, SQLite's default journal | 1,556 | 179 | 278 |
+| File, write ahead log | 2,578 | 4 | 128 |
+
+Every reading a file lost was one the script was still writing when it died, so how long a write takes matters. On my computer one save took 11.04 ms with SQLite's default journal and 3.14 ms with a write ahead log, so the simulator uses the log. It also sets `synchronous=FULL`, which [SQLite's docs](https://www.sqlite.org/pragma.html#pragma_synchronous) say keeps a saved reading through a power cut. I haven't tested a real power cut.
+
+Readings get sent twice when the script dies after the API has stored them but before they're crossed off. The table is keyed on sensor and time, so the second copy overwrites the first.
+
+The kills run on a clock 30,000 times fast, so they land during a write far more often than they would on a farm. The counts are good for comparing the three versions and don't say how often a real sensor would lose a reading. Readings left in `held.db` go to whatever `--endpoint` the next run uses, and `--held FILE` picks a different file.
+
+```
+python -m experiments.restart_experiment    # about 9 minutes
+python chart_restart.py
+python tests/test_restart.py                # stops the sender at every step and restarts it
+```
+
 ## Phase 2: AWS
 1. Before anything else, go to AWS Billing > Budgets and create a $0 budget alert to your email. It warns you, it doesn't stop the spending.
 2. Install the AWS SAM CLI and run `sam deploy --guided` in this folder. `template.yaml` creates the DynamoDB table `farm-readings`, the Lambda (write access to that one table only) and an HTTP API with POST /readings, set to 5 requests a second. That slows things down but isn't a limit on the bill. A request is one reading or a list of up to 25.
@@ -112,7 +142,7 @@ template.yaml    AWS SAM template: table, Lambda, API with the rate limit
 sensor_sim.py    fake farm sensors, writes to SQLite or sends to the API
 local_api.py     local stand-in for API Gateway, with SQLite as the table
 throttle.py      the API's rate limit rebuilt locally
-experiments/     the rate limit, fleet and backlog tests above
+experiments/     the rate limit, fleet, backlog and restart tests above
 chart_*.py       draw the charts from results/
 dashboard.py     Streamlit dashboard
 tests/           no AWS needed, and one checks the numbers on this page against results/
@@ -123,6 +153,7 @@ The `lambda_function.py` in the root is an old stub and isn't used.
 
 ## Next steps
 - [x] Send a sensor's held readings in one request
-- [ ] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
+- [x] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
+- [ ] Time how long 1,500 sensors take to send everything they held after a long outage, under the 5 a second cap
 - [ ] Budget alert set
 - [ ] Phase 2 deployed

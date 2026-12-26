@@ -72,6 +72,30 @@ quotes += [
     f"1,500 batched sensors spread over 5 minutes end with {left('batch/spread_300', 1500)} unsent.",
 ]
 
+restart = load("restart")
+mem, disk = restart["outage"]["memory"], restart["outage"]["disk"]
+k, ms = restart["kills"], restart["write_ms"]
+
+
+def drop(at):
+    """readings waiting just before the restart at hour `at`, all of which memory forgets"""
+    return [n for h, n in mem["timeline"] if h <= at][-1]
+
+
+quotes += [
+    f"losing {drop(mem['restart_hours'][0])} and then {drop(mem['restart_hours'][1])} readings, "
+    f"and {mem['stored']} of {mem['taken']} arrive.",
+    f"it climbs to {max(dict(disk['timeline']).values())} and all {disk['stored']} arrive.",   # as charted, after each send
+    f"kills the script {k['disk']['kills']} times at random",
+    f"one save took {ms['default']} ms",
+    f"and {ms['disk']} ms with a write ahead log",
+]
+for label, key in (("In memory", "memory"), ("File, SQLite's default journal", "default"),
+                   ("File, write ahead log", "disk")):
+    quotes.append(f"| {label} | {k[key]['taken']:,} | {k[key]['lost']:,} | {k[key]['written_twice']:,} |")
+# the README says a file only ever lost readings it was part way through writing
+assert all(k[key]["lost"] == k[key]["lost_before_saved"] for key in ("default", "disk"))
+
 missing = [q for q in quotes if q not in README]
 assert not missing, "\n".join(["README doesn't match results/:"] + missing)
 print(f"readme matches the saved results ({len(quotes)} lines)")

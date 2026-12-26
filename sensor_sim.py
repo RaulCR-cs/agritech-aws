@@ -7,10 +7,11 @@ phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
 
 --readings back-fills history, so it sends as fast as it can unless you set --rate. --live acts
 like real sensors: each one sends a reading every 5 minutes, on its own second, and keeps any the
-API refuses, or gives an unclear answer for, to send with the next one. the deployed API is set to
-5 requests a second, so a 429 gets retried with a growing random wait.
+API refuses, or gives an unclear answer for, to send with the next one. what it's holding is saved
+in held.db, so stopping the script doesn't lose it. the deployed API is set to 5 requests a second,
+so a 429 gets retried with a growing random wait.
 """
-import argparse, collections, hashlib, http.client, itertools, json, math, random, sqlite3, time, urllib.error, urllib.request
+import argparse, hashlib, http.client, json, math, random, sqlite3, time, urllib.error, urllib.request
 
 STATE = {}
 SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
@@ -28,6 +29,42 @@ def reading(sensor_id, t):
     s["soil"] -= random.uniform(0.02, 0.08)
     if s["soil"] < 18: s["soil"] = random.uniform(38, 42)  # irrigation kicks in
     return {"sensor_id": sensor_id, "ts": t, "temp_c": round(temp, 2), "humidity": round(hum, 1), "soil_moisture": round(s["soil"], 1)}
+
+
+class Held:
+    """readings a sensor has taken that the API hasn't confirmed yet. give it a file and they're
+    still there after a restart.
+
+    a reading is written here before it's sent and only removed once the API says it's stored. if
+    the script stops in between, the reading goes out again and the API overwrites the same sensor
+    and time.
+
+    the file uses a write ahead log with a sync on every commit. that's still safe if the power
+    goes, and each write is quicker than with SQLite's default journal.
+    """
+    def __init__(self, path=":memory:"):
+        self.db = sqlite3.connect(path)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        with self.db:
+            self.db.execute("CREATE TABLE IF NOT EXISTS held (id INTEGER PRIMARY KEY, sensor_id TEXT, reading TEXT)")
+
+    def add(self, r):
+        with self.db:
+            self.db.execute("INSERT INTO held (sensor_id, reading) VALUES (?, ?)", (r["sensor_id"], json.dumps(r)))
+
+    def oldest(self, sensor_id, n):
+        rows = self.db.execute("SELECT reading FROM held WHERE sensor_id = ? ORDER BY id LIMIT ?", (sensor_id, n))
+        return [json.loads(body) for body, in rows]
+
+    def remove(self, sensor_id, n):
+        """cross off the oldest n"""
+        with self.db:
+            self.db.execute("DELETE FROM held WHERE id IN"
+                            " (SELECT id FROM held WHERE sensor_id = ? ORDER BY id LIMIT ?)", (sensor_id, n))
+
+    def count(self, sensor_id):
+        return self.db.execute("SELECT COUNT(*) FROM held WHERE sensor_id = ?", (sensor_id,)).fetchone()[0]
 
 
 class Reply(int):
@@ -140,16 +177,18 @@ def run(endpoint, readings, retries=5, rate=None, log=None, poster=post, clock=t
 
 
 def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.time, sleep=time.sleep,
-             hold_max=HOLD_MAX, rate=None):
+             hold_max=HOLD_MAX, rate=None, held=None):
     """send like real sensors: one reading each per period, on the second report_offset gives them.
 
     a sensor keeps what the API refuses and sends it next time, oldest first, up to BATCH a request.
+    held is where they wait. the default is in memory, so pass Held(a file) to survive a restart.
     """
+    held = held or Held()
     start = clock()
     if rate:
         poster = paced(poster, rate, clock, sleep)
-    stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "attempts": 0}
-    held = {s: collections.deque() for s in SENSORS}
+    stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "attempts": 0,
+             "carried": sum(held.count(s) for s in SENSORS)}  # left over from an earlier run
     slots = []
     for s in SENSORS:
         first = start - start % period + report_offset(s, period)
@@ -158,14 +197,12 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
         slots += [(first + k * period, s) for k in range(rounds)]
     for due, s in sorted(slots):
         sleep(max(0, due - clock()))
-        queue = held[s]
-        queue.append(reading(s, int(due)))
+        held.add(reading(s, int(due)))
         stats["sent"] += 1
-        if len(queue) > hold_max:
-            queue.popleft()
+        while held.count(s) > hold_max:
+            held.remove(s, 1)
             stats["lost"] += 1
-        while queue:
-            batch = list(itertools.islice(queue, BATCH))
+        while batch := held.oldest(s, BATCH):
             status, attempts = send(batch, endpoint, retries, poster=poster, sleep=sleep)
             stats["attempts"] += attempts
             if status not in (200, 400):   # still refused, try again next round
@@ -173,9 +210,8 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
             ok = len(batch) - getattr(status, "rejected", 0) if status == 200 else 0
             stats["delivered"] += ok
             stats["lost"] += len(batch) - ok
-            for _ in batch:
-                queue.popleft()
-    stats["held"] = sum(len(q) for q in held.values())
+            held.remove(s, len(batch))
+    stats["held"] = sum(held.count(s) for s in SENSORS)
     stats["seconds"] = round(clock() - start, 2)
     return stats
 
@@ -186,11 +222,18 @@ def main():
     ap.add_argument("--retries", type=int, default=5, help="retries per reading after a 429 or 5xx")
     ap.add_argument("--rate", type=float, help="max requests a second (the deployed API is set to 5)")
     ap.add_argument("--live", type=int, metavar="ROUNDS", help="act like real sensors for this many 5 minute rounds")
+    ap.add_argument("--held", default="held.db", metavar="FILE",
+                    help="where --live saves readings the API hasn't confirmed, so a restart keeps them")
     a = ap.parse_args()
     if a.live and not a.endpoint:
         ap.error("--live needs --endpoint")
     if a.endpoint:
-        st = run_live(a.endpoint, a.live, a.retries, rate=a.rate) if a.live else run(a.endpoint, a.readings, a.retries, a.rate)
+        if a.live:
+            st = run_live(a.endpoint, a.live, a.retries, rate=a.rate, held=Held(a.held))
+        else:
+            st = run(a.endpoint, a.readings, a.retries, a.rate)
+        if st.get("carried"):
+            print(f"found {st['carried']} readings saved in {a.held} from an earlier run")
         holding = f"still holding {st['held']}, " if st.get("held") else ""
         print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, {holding}"
               f"{st['attempts']} requests in {st['seconds']} s")

@@ -3,6 +3,8 @@ __pycache__/
 .env
 out/
 *.db
+*.db-wal
+*.db-shm
 
 # internal working notes, kept local
 BRIEF.md
