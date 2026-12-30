@@ -15,4 +15,5 @@ jobs:
       - run: python tests/test_fleet.py
       - run: python tests/test_backlog.py
       - run: python tests/test_restart.py
+      - run: python tests/test_dashboard.py
       - run: python tests/test_readme.py

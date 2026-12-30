@@ -38,7 +38,8 @@ two = [{"sensor_id": "a", "ts": 1}, {"sensor_id": "a", "ts": 2}]
 unclear = ["", "<html>", "{}", "null", "[]", '{"ok": true}',
            json.dumps({**ok, "rejected": None}), json.dumps({**ok, "ok": False}),
            json.dumps({**ok, "accepted": 1}), json.dumps({**ok, "accepted": "2"}),
-           json.dumps({**ok, "stored": 3}), json.dumps({**ok, "stored": 0}),
+           json.dumps({**ok, "stored": 3}), json.dumps({**ok, "stored": 0}), json.dumps({**ok, "stored": 1}),
+           json.dumps({**ok, "accepted": 1, "stored": 0, "rejected": [{"index": 0}]}),
            json.dumps({**ok, "accepted": 0, "stored": 0, "rejected": [{"index": 0}, {"index": 0}]}),
            json.dumps({**ok, "accepted": 1, "stored": 1, "rejected": [{"index": 2}]}),
            json.dumps({**ok, "accepted": 1, "stored": 1, "rejected": [{"index": True}]}),
@@ -47,9 +48,12 @@ for body in unclear:
     assert sensor_sim.reply_from(200, body, two) == 0, body
 good = sensor_sim.reply_from(200, json.dumps({**ok, "accepted": 1, "stored": 1, "rejected": [{"index": 1, "error": "x"}]}), two)
 assert (good, good.rejected) == (200, 1)
+# two readings with the same sensor and time share a row, so one row is right for them
+assert sensor_sim.reply_from(200, json.dumps({**ok, "stored": 1}), [two[0], two[0]]) == 200
+assert sensor_sim.reply_from(200, json.dumps(ok), [two[0], two[0]]) == 0
 assert sensor_sim.reply_from(200, '{"ok": true}', two[0]) == 200
 assert sensor_sim.reply_from(429, "", two) == 429
-print(f"backlog tests passed: {len(unclear) + 3} reply checks")
+print(f"backlog tests passed: {len(unclear) + 5} reply checks")
 
 # a reply that breaks off part way counts as unknown too
 class Broken:

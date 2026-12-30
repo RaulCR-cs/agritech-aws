@@ -145,6 +145,7 @@ throttle.py      the API's rate limit rebuilt locally
 experiments/     the rate limit, fleet, backlog and restart tests above
 chart_*.py       draw the charts from results/
 dashboard.py     Streamlit dashboard
+latest.py        picks the newest reading for the dashboard
 tests/           no AWS needed, and one checks the numbers on this page against results/
 results/         saved experiment output
 assets/          banner, dashboard screenshots and charts
@@ -154,6 +155,6 @@ The `lambda_function.py` in the root is an old stub and isn't used.
 ## Next steps
 - [x] Send a sensor's held readings in one request
 - [x] Save held readings to disk in `sensor_sim.py` so a restart doesn't lose them
-- [ ] Time how long 1,500 sensors take to send everything they held after a long outage, under the 5 a second cap
+- [ ] Time how long 1,500 sensors take to send everything they held after a long outage, under the 5 a second limit
 - [ ] Budget alert set
 - [ ] Phase 2 deployed

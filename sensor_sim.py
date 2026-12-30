@@ -86,7 +86,10 @@ def turned_down(body, sent):
         if len(at) != len(bad) or not all(type(i) is int and 0 <= i < len(sent) for i in at):
             return None
         took, rows = out["accepted"], out["stored"]
-        if type(took) is not int or type(rows) is not int or took != len(sent) - len(bad) or not 0 < rows <= took:
+        if type(took) is not int or type(rows) is not int or took != len(sent) - len(bad) or took < 1:
+            return None
+        # one row per sensor and time, so fewer rows than that means something didn't get stored
+        if rows != len({(r["sensor_id"], r["ts"]) for i, r in enumerate(sent) if i not in at}):
             return None
         return len(bad)
     except (ValueError, TypeError, KeyError):
