@@ -34,8 +34,8 @@ def svg(d, t):
     bottom = TOP + PLOT_H
     by_n = {s: {r["fleet"]: r for r in rows} for s, rows in d["schedules"].items()}
     cap_avg = int(d["cap_rate"] * d["period_s"])
-    out = [text(16, 26, "Same sensors, same API cap. Only the send time changes.", t, 15, "ink", weight=600),
-           text(16, 46, f"Each sensor sends one reading every {d['period_s'] // 60} minutes to an API capped at "
+    out = [text(16, 26, "Same sensors, same API rate limit. Only the send time changes.", t, 15, "ink", weight=600),
+           text(16, 46, f"Each sensor sends one reading every {d['period_s'] // 60} minutes to an API limited to "
                         f"{d['cap_rate']:g} a second (burst {d['cap_burst']}).", t),
            text(16, 63, f"Share of readings lost after {d['retries']} retries, average of {d['seeds']} "
                         "simulated rounds per point.", t),
@@ -49,7 +49,7 @@ def svg(d, t):
             continue
         out.append(text(x(n), bottom + 17, f"{n:,}", t, 11, anchor="middle"))
     out.append(text((LEFT + RIGHT) / 2, bottom + 36, "sensors in the fleet (log scale)", t, 11, anchor="middle"))
-    # most the cap could carry if the sensors took perfect turns
+    # most the limit could carry if the sensors took perfect turns
     out.append(f'<line x1="{x(cap_avg):.1f}" x2="{x(cap_avg):.1f}" y1="{TOP}" y2="{bottom}" stroke="{t["ink2"]}" stroke-dasharray="2 3"/>')
     out.append(text(x(cap_avg) - 6, y(16), f"{cap_avg:,} = {d['cap_rate']:g}/s &#215; {d['period_s']} s, the most", t, 11, anchor="end"))
     out.append(text(x(cap_avg) - 6, y(16) + 15, "it could take with perfect turns", t, 11, anchor="end"))

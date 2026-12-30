@@ -108,7 +108,7 @@ def main():
                 rows.append(summarise(runs, n, rate))
                 r = rows[-1]
                 print(f"{policy:5} {name:10} {n:5} sensors  delivered {r['delivered_pct']:6.2f}%  dropped {r['dropped_pct']:5.2f}%  "
-                      f"held at end {r['held_at_end_pct']:5.2f}%  cap used {r['cap_used_pct']:5.1f}%  {r['requests_per_delivered']:5.2f} req/delivered  "
+                      f"held at end {r['held_at_end_pct']:5.2f}%  limit used {r['cap_used_pct']:5.1f}%  {r['requests_per_delivered']:5.2f} req/delivered  "
                       f"delay p50 {r['delay_p50']} s p95 {r['delay_p95']} s max {r['delay_max']} s")
             out["results"][f"{policy}/{name}"] = rows
     path = pathlib.Path(__file__).resolve().parent.parent / "results"; path.mkdir(exist_ok=True)

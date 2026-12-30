@@ -69,7 +69,7 @@ def svg(d, t):
     fy = bottom + 62
     out.append(text(16, fy, f"After two hours 100 batched sensors still hold {one(new['held_at_end_pct'])}% of their readings, "
                             f"down from {one(old['held_at_end_pct'])}%.", t, 11))
-    out.append(text(16, fy + 16, f"The API used only {new['cap_used_pct']:g}% of its cap, because it still refuses "
+    out.append(text(16, fy + 16, f"The API used only {new['cap_used_pct']:g}% of its limit, because it still refuses "
                                  "most of the rush at :00.", t, 11))
     spread = rows[("batch/spread_300", 1500)]
     out.append(text(16, fy + 32, f"Spreading sends over 5 minutes works better: 1,500 batched sensors end with "
