@@ -100,7 +100,7 @@ python chart_backlog.py
 ```
 
 ## What if the sensor script restarts?
-The last test kept unsent readings in memory, so a crash or a reboot would lose them. In live mode `sensor_sim.py` now saves each reading to `held.db` before sending it and crosses it off once the API has taken it. Each saved reading remembers which endpoint it was going to, so a run aimed somewhere else leaves it alone. If the API answers 400 without saying which readings were bad, that batch is set aside in the same file and isn't sent again.
+The last test kept unsent readings in memory, so a crash or a reboot would lose them. In live mode `sensor_sim.py` now saves each reading to `held.db` before sending it and crosses it off once the API has taken it. Each saved reading remembers which endpoint it was going to, so a run aimed somewhere else leaves it alone and says how many are still waiting. If the API answers 400 without saying which readings were bad, that batch is set aside in the same file and isn't sent again.
 
 To test that, `experiments/restart_experiment.py` runs the sensors as their own process, takes the internet away for 3 hours, and kills the process three times. The sensors send over real HTTP on a sped up clock.
 

@@ -73,6 +73,13 @@ class Held:
         """how many saved readings don't say where they were going"""
         return self.db.execute("SELECT COUNT(*) FROM held WHERE destination IS NULL").fetchone()[0]
 
+    def elsewhere(self, endpoint):
+        """(readings waiting for another destination, how many of those only lack the query part of this one)"""
+        dest = destination(endpoint)
+        other, old = self.db.execute("SELECT COUNT(*), TOTAL(destination = ?) FROM held "
+                                     "WHERE aside = 0 AND destination != ?", (dest.split("#")[0], dest)).fetchone()
+        return other, int(old)
+
     def claim(self, endpoint):
         """send the unassigned ones to this endpoint"""
         with self.db:
@@ -343,6 +350,14 @@ def main():
         holding = f"still holding {st['held']}, " if st.get("held") else ""
         print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, {holding}"
               f"{st['attempts']} requests in {st['seconds']} s")
+        if a.live:
+            other, old = held.elsewhere(a.endpoint)
+            if other:
+                print(f"{other} saved reading{'s' if other > 1 else ''} in {a.held} still waiting for a different "
+                      f"--endpoint. run with that one to send {'them' if other > 1 else 'it'}")
+            if old:
+                print(f"{old} of them saved by an older version, which left the query string out. "
+                      "this --endpoint without its query string sends them")
         if st.get("set_aside"):
             print(f"{st['set_aside']} readings got a 400 that didn't say why. they're kept in {a.held}"
                   " and won't be sent again")

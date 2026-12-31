@@ -129,3 +129,30 @@ assert (st["carried"], st["delivered"], st["held"]) == (3, 6, 0), st
 assert "farm" not in sensor_sim.destination("http://a.example/ingest?farm=a")
 
 print("ok")
+
+# readings waiting for a different address get mentioned, so they aren't forgotten
+path = str(folder / "other.db")
+other = sensor_sim.Held(path)
+other.bind("http://a.example/ingest?key=secret123")
+other.add(sensor_sim.reading(sensor_sim.SENSORS[0], 600))
+argv, out, real = sys.argv, io.StringIO(), sensor_sim.run_live
+sys.argv = ["sensor_sim.py", "--live", "1", "--endpoint", "http://b.example/ingest", "--held", path]
+sensor_sim.run_live = lambda *a, **k: {"sent": 0, "delivered": 0, "lost": 0, "attempts": 0, "seconds": 0}
+try:
+    with contextlib.redirect_stdout(out):
+        sensor_sim.main()
+finally:
+    sys.argv, sensor_sim.run_live = argv, real
+assert "1 saved reading in" in out.getvalue() and "different --endpoint" in out.getvalue(), out.getvalue()
+assert "secret123" not in out.getvalue() and "a.example" not in out.getvalue(), out.getvalue()
+
+# ones saved under the old name, without the query string, get their own hint, and set aside ones don't count
+path = str(folder / "oldname.db")
+old = sensor_sim.Held(path)
+old.bind("http://a.example/ingest")
+for s in sensor_sim.SENSORS:
+    old.add(sensor_sim.reading(s, 600))
+old.set_aside([old.rows(sensor_sim.SENSORS[0], 1)[0][0]])
+assert sensor_sim.Held(path).elsewhere("http://a.example/ingest?farm=1") == (2, 2)
+assert sensor_sim.Held(path).elsewhere("http://b.example/ingest") == (2, 0)
+assert sensor_sim.Held(path).elsewhere("http://a.example/ingest") == (0, 0)
