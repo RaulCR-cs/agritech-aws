@@ -113,4 +113,19 @@ held.add({"sensor_id": "a", "ts": 3})
 held.remove(ids)
 assert [r["ts"] for r in held.oldest("a", 5)] == [3], held.oldest("a", 5)
 
+# a full pile is only trimmed after the send has been tried, so a link that comes back loses nothing
+answers = iter([503] * 9 + [200] * 3)
+st = sensor_sim.run_live("http://a.example", 4, retries=0, poster=lambda u, b: next(answers), clock=lambda: now[0],
+                         sleep=sleep, hold_max=3, held=sensor_sim.Held(str(folder / "full.db")))
+assert (st["sent"], st["delivered"], st["lost"], st["held"]) == (12, 12, 0, 0), st
+
+# the query string says which place it is: farm a's readings don't go to farm b. a new key is the same place
+path = str(folder / "farms.db")
+st, _ = live("http://a.example/ingest?farm=a&key=old", lambda b: 503, sensor_sim.Held(path))
+st, posted = live("http://a.example/ingest?farm=b&key=old", lambda b: 200, sensor_sim.Held(path))
+assert (st["carried"], st["delivered"], sum(map(len, posted))) == (0, 3, 3), (st, posted)
+st, _ = live("http://a.example/ingest?key=new&farm=a", lambda b: 200, sensor_sim.Held(path))
+assert (st["carried"], st["delivered"], st["held"]) == (3, 6, 0), st
+assert "farm" not in sensor_sim.destination("http://a.example/ingest?farm=a")
+
 print("ok")

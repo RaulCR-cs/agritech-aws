@@ -115,15 +115,26 @@ class Held:
                                {"sensor": sensor_id, "aside": int(aside), "dest": self.dest}).fetchone()[0]
 
 
+SECRET_PARAMS = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "sig", "signature"}
+
+
 def destination(endpoint):
-    """the name a saved reading goes under: scheme, host, port and path, never a password or query string"""
+    """the name a saved reading goes under: scheme, host, port and path, plus a short hash of the query string.
+
+    passwords and keys are left out, so changing one doesn't strand what was saved.
+    """
     u = urllib.parse.urlsplit(endpoint)
     host = u.hostname or ""
     if ":" in host:
         host = f"[{host}]"
     if u.port is not None:
         host += f":{u.port}"
-    return f"{u.scheme}://{host}{u.path}"
+    name = f"{u.scheme}://{host}{u.path}"
+    query = sorted((k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True)
+                   if k.lower() not in SECRET_PARAMS)
+    if query:
+        name += "#" + hashlib.sha256(urllib.parse.urlencode(query).encode()).hexdigest()[:12]
+    return name
 
 
 class Reply(int):
@@ -280,9 +291,6 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
         sleep(max(0, due - clock()))
         held.add(reading(s, int(due)))
         stats["sent"] += 1
-        while held.count(s) > hold_max:
-            held.remove([i for i, _ in held.rows(s, 1)])
-            stats["lost"] += 1
         while batch := held.rows(s, BATCH):
             ids = [i for i, _ in batch]
             status, attempts = send([r for _, r in batch], endpoint, retries, poster=poster, sleep=sleep)
@@ -297,6 +305,9 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
             stats["delivered"] += len(batch) - refused
             stats["lost"] += refused
             held.remove(ids)
+        while held.count(s) > hold_max:   # only what the send above couldn't shift
+            held.remove([i for i, _ in held.rows(s, 1)])
+            stats["lost"] += 1
     stats["held"] = sum(held.count(s) for s in SENSORS)
     stats["set_aside"] = sum(held.count(s, aside=True) for s in SENSORS)
     stats["seconds"] = round(clock() - start, 2)
