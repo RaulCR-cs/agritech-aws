@@ -6,7 +6,7 @@
 
 Side note: I made the banner above in Blender, from this project's own numbers. No AI images.
 
-A small working slice of the Millennium Agritech design. Fake farm sensors send readings to an API, a Lambda checks each one and stores it, and a dashboard plots them.
+A small working slice of the Millennium Agritech design. Fake farm sensors send readings to an API, where a Lambda checks each one and stores it. A dashboard plots readings saved on my own computer.
 
 ![Dashboard](assets/dashboard.png)
 
