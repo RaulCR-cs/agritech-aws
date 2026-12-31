@@ -100,7 +100,7 @@ python chart_backlog.py
 ```
 
 ## What if the sensor script restarts?
-The last test kept unsent readings in memory, so a crash or a reboot would lose them. In live mode `sensor_sim.py` now saves each reading to `held.db` before sending it and crosses it off once the API has taken it.
+The last test kept unsent readings in memory, so a crash or a reboot would lose them. In live mode `sensor_sim.py` now saves each reading to `held.db` before sending it and crosses it off once the API has taken it. Each saved reading remembers which endpoint it was going to, so a run aimed somewhere else leaves it alone. If the API answers 400 without saying which readings were bad, that batch is set aside in the same file and isn't sent again.
 
 To test that, `experiments/restart_experiment.py` runs the sensors as their own process, takes the internet away for 3 hours, and kills the process three times. The sensors send over real HTTP on a sped up clock.
 
@@ -121,12 +121,13 @@ Every reading a file lost was one the script was still writing when it died, so 
 
 Readings get sent twice when the script dies after the API has stored them but before they're crossed off. The table is keyed on sensor and time, so the second copy overwrites the first.
 
-The kills run on a clock 30,000 times fast, so they land during a write far more often than they would on a farm. The counts are good for comparing the three versions and don't say how often a real sensor would lose a reading. Readings left in `held.db` go to whatever `--endpoint` the next run uses, and `--held FILE` picks a different file.
+The kills run on a clock 30,000 times fast, so they land during a write far more often than they would on a farm. The counts are good for comparing the three versions and don't say how often a real sensor would lose a reading. Readings left in `held.db` go out the next time you run with the same `--endpoint`, and `--held FILE` picks a different file. A file saved before this change doesn't say where its readings were going, so add `--claim-held` once to send them.
 
 ```
 python -m experiments.restart_experiment    # about 9 minutes
 python chart_restart.py
 python tests/test_restart.py                # stops the sender at every step and restarts it
+python tests/test_held.py                   # who gets a saved reading, and what a 400 does
 ```
 
 ## Phase 2: AWS

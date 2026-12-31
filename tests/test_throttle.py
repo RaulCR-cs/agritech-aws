@@ -98,7 +98,7 @@ assert max(calls) == 25 and calls[90:] == [25, 6] * 3 and (st["delivered"], st["
 # a full queue drops its oldest
 st, calls = live(4, lambda n: 429, hold_max=2)
 assert (st["held"], st["lost"]) == (6, 6), st
-# a 400 means the readings are bad, so they aren't sent again
+# a 400 that doesn't say why sets the batch aside, so it isn't sent again
 st, calls = live(2, lambda n: 400)
-assert calls == [1] * 6 and (st["lost"], st["held"]) == (6, 0), (st, calls)
+assert calls == [1] * 6 and (st["lost"], st["set_aside"], st["held"]) == (0, 6, 0), (st, calls)
 print("throttle tests passed: 21 checks")

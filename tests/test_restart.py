@@ -37,9 +37,9 @@ def play(path, stop_at):
             saved[r["sensor_id"], r["ts"]] = r
             step()
 
-        def remove(self, sensor_id, n):
+        def remove(self, ids):
             step()
-            super().remove(sensor_id, n)
+            super().remove(ids)
             step()
 
     def post(endpoint, batch):
@@ -112,7 +112,7 @@ with tempfile.TemporaryDirectory() as tmp:
     held.db.close()
     again = sensor_sim.Held(path)
     assert [r["ts"] for r in again.oldest("a", 2)] == [5, 1]                   # arrival order, like a queue
-    again.remove("a", 2)
+    again.remove([i for i, _ in again.rows("a", 2)])
     assert [r["ts"] for r in again.oldest("a", 9)] == [9] and again.count("b") == 0
     again.db.close()
     print("restart test passed: 4 file checks")

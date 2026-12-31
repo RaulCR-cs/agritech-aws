@@ -54,8 +54,8 @@ class Told(sensor_sim.Held):
         say("saved", r["sensor_id"], r["ts"])
         self.waiting()
 
-    def remove(self, sensor_id, n):
-        super().remove(sensor_id, n)
+    def remove(self, ids):
+        super().remove(ids)
         self.waiting()
 
 

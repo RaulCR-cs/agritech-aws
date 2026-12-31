@@ -8,10 +8,11 @@ phase 2: point --endpoint at the API (local_api.py or the AWS URL) to send the s
 --readings back-fills history, so it sends as fast as it can unless you set --rate. --live acts
 like real sensors: each one sends a reading every 5 minutes, on its own second, and keeps any the
 API refuses, or gives an unclear answer for, to send with the next one. what it's holding is saved
-in held.db, so stopping the script doesn't lose it. the deployed API is set to 5 requests a second,
+in held.db, so stopping the script doesn't lose it, and each one only goes to the endpoint it was
+saved for. the deployed API is set to 5 requests a second,
 so a 429 gets retried with a growing random wait.
 """
-import argparse, hashlib, http.client, json, math, random, sqlite3, time, urllib.error, urllib.request
+import argparse, hashlib, http.client, json, math, random, sqlite3, time, urllib.error, urllib.parse, urllib.request
 
 STATE = {}
 SENSORS = ("greenhouse-1", "greenhouse-2", "field-A")
@@ -41,30 +42,88 @@ class Held:
 
     the file uses a write ahead log with a sync on every commit. that's still safe if the power
     goes, and each write is quicker than with SQLite's default journal.
+
+    each reading is saved with the endpoint it was meant for, and only goes there. row ids are never
+    reused, so crossing a row off twice can't take a newer one.
     """
+    # rows for the endpoint we're bound to, or every row before bind
+    MINE = "(:dest IS NULL OR destination = :dest)"
+
     def __init__(self, path=":memory:"):
+        self.dest = None
         self.db = sqlite3.connect(path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
         with self.db:
-            self.db.execute("CREATE TABLE IF NOT EXISTS held (id INTEGER PRIMARY KEY, sensor_id TEXT, reading TEXT)")
+            self.db.execute("BEGIN IMMEDIATE")   # one sender at a time moves an old file over
+            columns = [c[1] for c in self.db.execute("PRAGMA table_info(held)")]
+            old = bool(columns) and "destination" not in columns
+            if old:
+                self.db.execute("ALTER TABLE held RENAME TO held_old")
+            self.db.execute("CREATE TABLE IF NOT EXISTS held (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                            " destination TEXT, sensor_id TEXT, reading TEXT, aside INTEGER NOT NULL DEFAULT 0)")
+            if old:
+                self.db.execute("INSERT INTO held (id, sensor_id, reading) SELECT id, sensor_id, reading FROM held_old")
+                self.db.execute("DROP TABLE held_old")
+
+    def bind(self, endpoint):
+        self.dest = destination(endpoint)
+
+    def unassigned(self):
+        """how many saved readings don't say where they were going"""
+        return self.db.execute("SELECT COUNT(*) FROM held WHERE destination IS NULL").fetchone()[0]
+
+    def claim(self, endpoint):
+        """send the unassigned ones to this endpoint"""
+        with self.db:
+            self.db.execute("UPDATE held SET destination = ? WHERE destination IS NULL", (destination(endpoint),))
 
     def add(self, r):
         with self.db:
-            self.db.execute("INSERT INTO held (sensor_id, reading) VALUES (?, ?)", (r["sensor_id"], json.dumps(r)))
+            self.db.execute("INSERT INTO held (destination, sensor_id, reading) VALUES (?, ?, ?)",
+                            (self.dest, r["sensor_id"], json.dumps(r)))
+
+    def rows(self, sensor_id, n):
+        """the oldest n still to send, as (row id, reading)"""
+        found = self.db.execute(f"SELECT id, reading FROM held WHERE sensor_id = :sensor AND aside = 0 AND {self.MINE}"
+                                " ORDER BY id LIMIT :n", {"sensor": sensor_id, "n": n, "dest": self.dest})
+        return [(i, json.loads(body)) for i, body in found]
 
     def oldest(self, sensor_id, n):
-        rows = self.db.execute("SELECT reading FROM held WHERE sensor_id = ? ORDER BY id LIMIT ?", (sensor_id, n))
-        return [json.loads(body) for body, in rows]
+        return [r for _, r in self.rows(sensor_id, n)]
 
-    def remove(self, sensor_id, n):
-        """cross off the oldest n"""
+    def remove(self, ids):
+        """cross off exactly these rows"""
         with self.db:
-            self.db.execute("DELETE FROM held WHERE id IN"
-                            " (SELECT id FROM held WHERE sensor_id = ? ORDER BY id LIMIT ?)", (sensor_id, n))
+            self.db.executemany("DELETE FROM held WHERE id = ?", [(i,) for i in ids])
 
-    def count(self, sensor_id):
-        return self.db.execute("SELECT COUNT(*) FROM held WHERE sensor_id = ?", (sensor_id,)).fetchone()[0]
+    def set_aside(self, ids):
+        """keep these rows in the file but stop sending them"""
+        with self.db:
+            self.db.executemany("UPDATE held SET aside = 1 WHERE id = ?", [(i,) for i in ids])
+
+    def trim_aside(self, sensor_id, keep):
+        """drop the oldest set aside rows past keep, and say how many went"""
+        with self.db:
+            return self.db.execute(
+                "DELETE FROM held WHERE id IN (SELECT id FROM held WHERE sensor_id = :sensor AND aside = 1"
+                f" AND {self.MINE} ORDER BY id DESC LIMIT -1 OFFSET :keep)",
+                {"sensor": sensor_id, "keep": keep, "dest": self.dest}).rowcount
+
+    def count(self, sensor_id, aside=False):
+        return self.db.execute(f"SELECT COUNT(*) FROM held WHERE sensor_id = :sensor AND aside = :aside AND {self.MINE}",
+                               {"sensor": sensor_id, "aside": int(aside), "dest": self.dest}).fetchone()[0]
+
+
+def destination(endpoint):
+    """the name a saved reading goes under: scheme, host, port and path, never a password or query string"""
+    u = urllib.parse.urlsplit(endpoint)
+    host = u.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if u.port is not None:
+        host += f":{u.port}"
+    return f"{u.scheme}://{host}{u.path}"
 
 
 class Reply(int):
@@ -95,6 +154,15 @@ def turned_down(body, sent):
     except (ValueError, TypeError, KeyError):
         return None
 
+def names_them_all(body, sent):
+    """does a 400 reply name every reading in the batch as refused, each one once?"""
+    try:
+        at = [x["index"] for x in json.loads(body)["rejected"]]
+        n = len(sent) if isinstance(sent, list) else 1
+        return all(type(i) is int for i in at) and sorted(at) == list(range(n))
+    except (ValueError, TypeError, KeyError):
+        return False
+
 def reply_from(status, body, sent):
     """the reply as a status. a 200 only counts if it says clearly what got stored, otherwise it's 0"""
     out = Reply(status)
@@ -103,6 +171,8 @@ def reply_from(status, body, sent):
         if refused is None:
             return Reply(0)  # nobody knows, so send it again (the same sensor and time just overwrites)
         out.rejected = refused
+    elif status == 400 and names_them_all(body, sent):
+        out.rejected = len(sent) if isinstance(sent, list) else 1
     return out
 
 def post(endpoint, r):
@@ -112,7 +182,11 @@ def post(endpoint, r):
         with urllib.request.urlopen(req, timeout=10) as res:
             return reply_from(res.status, res.read(), r)
     except urllib.error.HTTPError as e:
-        return e.code
+        try:
+            body = e.read()
+        except (OSError, http.client.HTTPException):
+            body = b""
+        return reply_from(e.code, body, r)
     except (OSError, http.client.HTTPException):  # no reply, or one that broke off part way
         return 0
 
@@ -185,12 +259,16 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
 
     a sensor keeps what the API refuses and sends it next time, oldest first, up to BATCH a request.
     held is where they wait. the default is in memory, so pass Held(a file) to survive a restart.
+
+    a 400 that names every reading in the batch counts them as lost. any other 400 sets the batch
+    aside: it stays in held but isn't sent again, and at most hold_max of those are kept a sensor.
     """
     held = held or Held()
+    held.bind(endpoint)
     start = clock()
     if rate:
         poster = paced(poster, rate, clock, sleep)
-    stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "attempts": 0,
+    stats = {"sent": 0, "delivered": 0, "lost": 0, "held": 0, "set_aside": 0, "attempts": 0,
              "carried": sum(held.count(s) for s in SENSORS)}  # left over from an earlier run
     slots = []
     for s in SENSORS:
@@ -203,18 +281,24 @@ def run_live(endpoint, rounds, retries=5, period=300, poster=post, clock=time.ti
         held.add(reading(s, int(due)))
         stats["sent"] += 1
         while held.count(s) > hold_max:
-            held.remove(s, 1)
+            held.remove([i for i, _ in held.rows(s, 1)])
             stats["lost"] += 1
-        while batch := held.oldest(s, BATCH):
-            status, attempts = send(batch, endpoint, retries, poster=poster, sleep=sleep)
+        while batch := held.rows(s, BATCH):
+            ids = [i for i, _ in batch]
+            status, attempts = send([r for _, r in batch], endpoint, retries, poster=poster, sleep=sleep)
             stats["attempts"] += attempts
             if status not in (200, 400):   # still refused, try again next round
                 break
-            ok = len(batch) - getattr(status, "rejected", 0) if status == 200 else 0
-            stats["delivered"] += ok
-            stats["lost"] += len(batch) - ok
-            held.remove(s, len(batch))
+            refused = getattr(status, "rejected", 0)
+            if status == 400 and refused != len(batch):   # a no that doesn't say why
+                held.set_aside(ids)
+                stats["lost"] += held.trim_aside(s, hold_max)
+                continue
+            stats["delivered"] += len(batch) - refused
+            stats["lost"] += refused
+            held.remove(ids)
     stats["held"] = sum(held.count(s) for s in SENSORS)
+    stats["set_aside"] = sum(held.count(s, aside=True) for s in SENSORS)
     stats["seconds"] = round(clock() - start, 2)
     return stats
 
@@ -227,12 +311,20 @@ def main():
     ap.add_argument("--live", type=int, metavar="ROUNDS", help="act like real sensors for this many 5 minute rounds")
     ap.add_argument("--held", default="held.db", metavar="FILE",
                     help="where --live saves readings the API hasn't confirmed, so a restart keeps them")
+    ap.add_argument("--claim-held", action="store_true",
+                    help="send saved readings that don't say where they were going to this --endpoint")
     a = ap.parse_args()
     if a.live and not a.endpoint:
         ap.error("--live needs --endpoint")
     if a.endpoint:
         if a.live:
-            st = run_live(a.endpoint, a.live, a.retries, rate=a.rate, held=Held(a.held))
+            held = Held(a.held)
+            if a.claim_held:
+                held.claim(a.endpoint)
+            elif n := held.unassigned():
+                ap.error(f"{n} readings in {a.held} don't say where they were going. add --claim-held to send"
+                         " them to this endpoint, or use another file with --held")
+            st = run_live(a.endpoint, a.live, a.retries, rate=a.rate, held=held)
         else:
             st = run(a.endpoint, a.readings, a.retries, a.rate)
         if st.get("carried"):
@@ -240,6 +332,9 @@ def main():
         holding = f"still holding {st['held']}, " if st.get("held") else ""
         print(f"sent {st['sent']}, delivered {st['delivered']}, lost {st['lost']}, {holding}"
               f"{st['attempts']} requests in {st['seconds']} s")
+        if st.get("set_aside"):
+            print(f"{st['set_aside']} readings got a 400 that didn't say why. they're kept in {a.held}"
+                  " and won't be sent again")
         return
     db = sqlite3.connect("farm.db")
     db.execute("CREATE TABLE IF NOT EXISTS readings (sensor_id TEXT, ts INTEGER, temp_c REAL, humidity REAL, soil_moisture REAL)")
